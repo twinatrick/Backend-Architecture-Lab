@@ -1,8 +1,10 @@
 package com.example.BackendArchitectureLab.Controller;
 
-import com.example.BackendArchitectureLab.Service.IChatService;
-import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Dto.Request.ChatRequest;
+import com.example.BackendArchitectureLab.Service.IChatCurrentUserService;
+import com.example.BackendArchitectureLab.Service.IChatService;
+import com.example.BackendArchitectureLab.Service.Impl.ChatCurrentUserService;
+import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,7 +38,8 @@ class AiStreamControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new AiStreamController(chatService, securityUtil);
+        IChatCurrentUserService chatCurrentUserService = new ChatCurrentUserService(securityUtil, chatService);
+        controller = new AiStreamController(chatCurrentUserService);
     }
 
     @Test

@@ -31,19 +31,21 @@ public interface IProjectQueryService {
     PageResult<ProjectVo> searchProjects(ProjectSearchQuery query);
 
     /**
-     * 取得當前使用者的專案列表
+     * 取得指定使用者的專案列表
      *
-     * @return 當前使用者的專案列表
+     * @param userId 使用者 ID
+     * @return 指定使用者的專案列表
      */
-    List<ProjectVo> getCurrentUserProjects();
+    List<ProjectVo> getCurrentUserProjects(UUID userId);
 
     /**
-     * 分頁搜尋當前使用者的專案
+     * 分頁搜尋指定使用者的專案
      *
+     * @param userId 使用者 ID
      * @param query 搜尋查詢參數
      * @return 分頁結果
      */
-    PageResult<ProjectVo> searchCurrentUserProjects(ProjectSearchQuery query);
+    PageResult<ProjectVo> searchCurrentUserProjects(UUID userId, ProjectSearchQuery query);
 
     ProjectVo getProjectById(UUID id);
 

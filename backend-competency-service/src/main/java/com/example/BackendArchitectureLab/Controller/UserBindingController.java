@@ -2,15 +2,14 @@ package com.example.BackendArchitectureLab.Controller;
 
 import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Dto.Request.SkillBindingsRebindRequest;
-import com.example.BackendArchitectureLab.Service.IProjectSkillService;
-import com.example.BackendArchitectureLab.Service.ISkillService;
+import com.example.BackendArchitectureLab.Service.IProjectSkillCurrentUserService;
+import com.example.BackendArchitectureLab.Service.ISkillCurrentUserService;
 import com.example.BackendArchitectureLab.Util.SkillLevelBindingMapper;
 import com.example.BackendArchitectureLab.Annotation.RequirePermission;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiBody;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequest;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiPath;
-import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,20 +28,18 @@ public class UserBindingController {
 
     private static final Logger log = LoggerFactory.getLogger(UserBindingController.class);
 
-    private final ISkillService skillService;
-    private final IProjectSkillService projectSkillService;
-    private final SecurityUtil securityUtil;
+    private final ISkillCurrentUserService skillCurrentUserService;
+    private final IProjectSkillCurrentUserService projectSkillCurrentUserService;
 
     @PostMapping("/skill/rebind")
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "重新綁定當前使用者技能", description = "以 diff 策略重新綁定當前使用者的技能等級關聯。")
     public ResponseType<String> rebindCurrentUserSkills(
             @ApiBody(description = "重新綁定技能清單請求") SkillBindingsRebindRequest request) {
-        UUID currentUserId = securityUtil.requireCurrentUserId();
         int bindingCount = request.getBindings() == null ? 0 : request.getBindings().size();
-        log.info("User {} rebinding own skills with {} bindings", currentUserId, bindingCount);
-        skillService.rebindUserSkills(currentUserId, SkillLevelBindingMapper.toSkillLevelMap(request.getBindings()));
-        log.info("User {} rebound own skills successfully", currentUserId);
+        log.info("Rebinding current user own skills with {} bindings", bindingCount);
+        skillCurrentUserService.rebindCurrentUserSkills(SkillLevelBindingMapper.toSkillLevelMap(request.getBindings()));
+        log.info("Rebound current user own skills successfully");
         return ResponseType.Success("當前使用者技能重新綁定成功");
     }
 
@@ -53,9 +50,9 @@ public class UserBindingController {
             @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId,
             @ApiBody(description = "重新綁定技能清單請求") SkillBindingsRebindRequest request) {
         int bindingCount = request.getBindings() == null ? 0 : request.getBindings().size();
-        log.info("User {} rebinding project {} with {} skill bindings", securityUtil.requireCurrentUserId(), projectId, bindingCount);
-        projectSkillService.rebindPersonalProjectSkills(projectId, SkillLevelBindingMapper.toSkillLevelMap(request.getBindings()));
-        log.info("User {} rebound project {} skills successfully", securityUtil.requireCurrentUserId(), projectId);
+        log.info("Rebinding current user project {} with {} skill bindings", projectId, bindingCount);
+        projectSkillCurrentUserService.rebindPersonalProjectSkills(projectId, SkillLevelBindingMapper.toSkillLevelMap(request.getBindings()));
+        log.info("Rebound current user project {} skills successfully", projectId);
         return ResponseType.Success("當前使用者專案技能重新綁定成功");
     }
 

@@ -109,7 +109,8 @@ public class InitAndCheckService implements IInitAndCheckService {
                 List.of("ExternalApi", "BotConfig", "View"),
                 List.of("ExternalApi", "BotConfig", "Edit"),
                 List.of("ExternalApi", "Meal", "View"),
-                List.of("ExternalApi", "Meal", "Edit")
+                List.of("ExternalApi", "Meal", "Edit"),
+                List.of("ExternalApi", "Diary", "View")
         ).forEach(entry -> allFunctionList.add(new ArrayList<>(entry)));
 
         for (List<String> functionListStr : allFunctionList) {

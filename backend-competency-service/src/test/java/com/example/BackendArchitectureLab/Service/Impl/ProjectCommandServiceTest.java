@@ -323,7 +323,7 @@ class ProjectCommandServiceTest {
         when(projectMapper.toVo(testProject)).thenReturn(testProjectVo);
 
         // Act
-        ProjectVo result = projectCommandService.addPersonalProject(request);
+        ProjectVo result = projectCommandService.addPersonalProject(userId, request);
 
         // Assert
         assertNotNull(result);
@@ -341,7 +341,7 @@ class ProjectCommandServiceTest {
 
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> projectCommandService.addPersonalProject(request));
+                () -> projectCommandService.addPersonalProject(UUID.randomUUID(), request));
         assertEquals("Name must not be null", exception.getMessage());
     }
 
@@ -354,7 +354,7 @@ class ProjectCommandServiceTest {
 
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> projectCommandService.addPersonalProject(request));
+                () -> projectCommandService.addPersonalProject(UUID.randomUUID(), request));
         assertEquals("Name must not be null", exception.getMessage());
     }
 
@@ -369,7 +369,7 @@ class ProjectCommandServiceTest {
 
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> projectCommandService.addPersonalProject(request));
+                () -> projectCommandService.addPersonalProject(UUID.randomUUID(), request));
         assertEquals("Name already exists", exception.getMessage());
     }
 
@@ -388,7 +388,7 @@ class ProjectCommandServiceTest {
         when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
 
         // Act
-        projectCommandService.updatePersonalProject(projectId, request);
+        projectCommandService.updatePersonalProject(userId, projectId, request);
 
         // Assert
         verify(projectDataAccess).save(testProject);
@@ -405,7 +405,7 @@ class ProjectCommandServiceTest {
 
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> projectCommandService.updatePersonalProject(null, request));
+                () -> projectCommandService.updatePersonalProject(UUID.randomUUID(), null, request));
         assertEquals("Project ID must not be null", exception.getMessage());
     }
 
@@ -420,7 +420,7 @@ class ProjectCommandServiceTest {
 
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> projectCommandService.updatePersonalProject(projectId, request));
+                () -> projectCommandService.updatePersonalProject(UUID.randomUUID(), projectId, request));
         assertEquals("Project not found", exception.getMessage());
     }
 
@@ -439,7 +439,7 @@ class ProjectCommandServiceTest {
 
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> projectCommandService.updatePersonalProject(projectId, request));
+                () -> projectCommandService.updatePersonalProject(userId, projectId, request));
         assertEquals("You are not the owner of this project", exception.getMessage());
     }
 
@@ -457,7 +457,7 @@ class ProjectCommandServiceTest {
         when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> projectCommandService.updatePersonalProject(projectId, request));
+                () -> projectCommandService.updatePersonalProject(userId, projectId, request));
         assertEquals("Project assigned by admin is read-only", exception.getMessage());
     }
 
@@ -473,7 +473,7 @@ class ProjectCommandServiceTest {
         when(userProjectDataAccess.existsByProjectId(projectId)).thenReturn(true);
 
         // Act
-        projectCommandService.deletePersonalProject(projectId);
+        projectCommandService.deletePersonalProject(userId, projectId);
 
         // Assert
         verify(userProjectDataAccess).deleteByUserIdAndProjectId(userId, projectId);
@@ -494,7 +494,7 @@ class ProjectCommandServiceTest {
         when(userProjectDataAccess.existsByProjectId(projectId)).thenReturn(false);
 
         // Act
-        projectCommandService.deletePersonalProject(projectId);
+        projectCommandService.deletePersonalProject(userId, projectId);
 
         // Assert
         verify(userProjectDataAccess).deleteByUserIdAndProjectId(userId, projectId);

@@ -1,6 +1,7 @@
 package com.example.BackendArchitectureLab.Service;
 
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
+import com.example.BackendArchitectureLab.Dto.Request.LoginRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SignupRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SuperUserRequest;
 import com.example.BackendArchitectureLab.Vo.UserVo;
@@ -51,4 +52,12 @@ public interface IAuthService {
      * @return 建立的使用者
      */
     UserVo createSuperUser(SuperUserRequest request);
+
+    /**
+     * 驗證登入憑證並將認證資訊寫入當前 SecurityContext，回傳已驗證之使用者 ID（若有）。
+     *
+     * @param request 登入請求
+     * @return 使用者 ID 字串（或 null）
+     */
+    String authenticateAndResolveUserId(LoginRequest request);
 }

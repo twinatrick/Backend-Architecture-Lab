@@ -56,19 +56,21 @@ public interface ISkillService {
     Flux<ServerSentEvent<List<SkillVo>>> streamSkillsChunked(int chunkSize);
     
     /**
-     * 取得當前使用者技能（合併 USER 直接綁定 + PROJECT 專案技能）
+     * 取得指定使用者技能（合併 USER 直接綁定 + PROJECT 專案技能）
      *
+     * @param userId 使用者 ID
      * @return 技能列表（含來源標記）
      */
-    List<CurrentUserSkillVo> getCurrentUserSkills();
+    List<CurrentUserSkillVo> getCurrentUserSkills(UUID userId);
     
     /**
-     * 搜尋當前使用者技能（支援分頁與條件查詢）
+     * 搜尋指定使用者技能（支援分頁與條件查詢）
      *
+     * @param userId 使用者 ID
      * @param query 搜尋查詢參數
      * @return 分頁結果
      */
-    PageResult<CurrentUserSkillVo> searchCurrentUserSkills(SkillSearchQuery query);
+    PageResult<CurrentUserSkillVo> searchCurrentUserSkills(UUID userId, SkillSearchQuery query);
     
     /**
      * 搜尋技能等級（支援分頁與條件查詢）
@@ -79,35 +81,39 @@ public interface ISkillService {
     PageResult<SkillLevelVo> searchSkillLevels(SkillLevelSearchQuery query);
     
     /**
-     * 新增個人技能（自動綁定當前使用者）
+     * 新增個人技能（自動綁定指定使用者）
      *
+     * @param userId 使用者 ID
      * @param request 個人技能請求
      * @return 新增的技能 VO
      */
-    SkillVo addPersonalSkill(PersonalSkillRequest request);
+    SkillVo addPersonalSkill(UUID userId, PersonalSkillRequest request);
     
     /**
      * 修改個人技能（僅限擁有者）
      *
+     * @param userId 使用者 ID
      * @param skillId 技能 ID
      * @param request 個人技能請求
      */
-    void updatePersonalSkill(UUID skillId, PersonalSkillRequest request);
+    void updatePersonalSkill(UUID userId, UUID skillId, PersonalSkillRequest request);
 
     /**
      * 修改個人技能綁定的等級（僅修改綁定，不修改技能主資料）
      *
+     * @param userId 使用者 ID
      * @param skillId 技能 ID
      * @param skillLevelId 技能等級 ID
      */
-    void updatePersonalSkillLevel(UUID skillId, UUID skillLevelId);
+    void updatePersonalSkillLevel(UUID userId, UUID skillId, UUID skillLevelId);
     
     /**
      * 刪除個人技能（僅限擁有者）
      *
+     * @param userId 使用者 ID
      * @param skillId 技能 ID
      */
-    void deletePersonalSkill(UUID skillId);
+    void deletePersonalSkill(UUID userId, UUID skillId);
 
     SkillVo getSkillById(UUID id);
 
