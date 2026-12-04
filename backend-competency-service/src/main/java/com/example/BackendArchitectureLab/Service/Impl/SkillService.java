@@ -16,7 +16,6 @@ import com.example.BackendArchitectureLab.Entity.UserSkill;
 import com.example.BackendArchitectureLab.Service.ISkillService;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
-import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.DataAccess.IProjectDataAccess;
@@ -82,7 +81,6 @@ public class SkillService implements ISkillService {
     private final SkillMapper skillMapper;
     private final CacheManager cacheManager;
     private final StringRedisTemplate stringRedisTemplate;
-    private final SecurityUtil securityUtil;
     private final IUserGateway userGateway;
     private final TransactionExecutor transactionExecutor;
     private final CacheExecutor cacheExecutor;
@@ -681,8 +679,8 @@ public class SkillService implements ISkillService {
     }
     
     @Override
-    public List<CurrentUserSkillVo> getCurrentUserSkills() {
-        return loadCurrentUserSkills(securityUtil.requireCurrentUserId().toString());
+    public List<CurrentUserSkillVo> getCurrentUserSkills(UUID userId) {
+        return loadCurrentUserSkills(userId.toString());
     }
 
     private List<CurrentUserSkillVo> loadCurrentUserSkills(String currentUserId) {
@@ -732,8 +730,8 @@ public class SkillService implements ISkillService {
     }
 
     @Override
-    public PageResult<CurrentUserSkillVo> searchCurrentUserSkills(SkillSearchQuery query) {
-        String currentUserId = securityUtil.requireCurrentUserId().toString();
+    public PageResult<CurrentUserSkillVo> searchCurrentUserSkills(UUID userId, SkillSearchQuery query) {
+        String currentUserId = userId.toString();
         return transactionExecutor.executeReadOnly(() -> {
             SEARCH_SORT_POLICY.validate(query.getSortBy(), query.getSortDir());
 
@@ -910,7 +908,7 @@ public class SkillService implements ISkillService {
     @Transactional
     @Override
     @CacheEvict(value = "skills", key = "'all'")
-    public SkillVo addPersonalSkill(PersonalSkillRequest request) {
+    public SkillVo addPersonalSkill(UUID userId, PersonalSkillRequest request) {
         // 驗證輸入
         if (request.getName() == null || request.getName().trim().isEmpty()) {
             throw new IllegalArgumentException("Name must not be null");
@@ -932,7 +930,7 @@ public class SkillService implements ISkillService {
         
         // 自動綁定當前使用者
         UserSkill userSkill = new UserSkill();
-        userSkill.setUserId(securityUtil.requireCurrentUserId());
+        userSkill.setUserId(userId);
         userSkill.setSkill(savedSkill);
 
         SkillLevel bindingLevel;
@@ -959,7 +957,7 @@ public class SkillService implements ISkillService {
         
         userSkillDataAccess.save(userSkill);
         
-        evictCurrentUserSkills(securityUtil.requireCurrentUserId());
+        evictCurrentUserSkills(userId);
         
         return skillMapper.toVo(savedSkill);
     }
@@ -967,7 +965,7 @@ public class SkillService implements ISkillService {
     @Transactional
     @Override
     @CacheEvict(value = "skills", key = "'all'")
-    public void updatePersonalSkill(UUID skillId, PersonalSkillRequest request) {
+    public void updatePersonalSkill(UUID userId, UUID skillId, PersonalSkillRequest request) {
         // 驗證輸入
         if (skillId == null) {
             throw new IllegalArgumentException("Skill ID must not be null");
@@ -981,11 +979,11 @@ public class SkillService implements ISkillService {
                 .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
         
         // 驗證是否為擁有者（檢查是否有綁定關係）
-        if (!userSkillDataAccess.existsByUserIdAndSkillId(securityUtil.requireCurrentUserId(), skillId)) {
+        if (!userSkillDataAccess.existsByUserIdAndSkillId(userId, skillId)) {
             throw new IllegalArgumentException("You are not the owner of this skill");
         }
 
-        if (!canEditContent(skill.getCreatedBy(), securityUtil.requireCurrentUserId())) {
+        if (!canEditContent(skill.getCreatedBy(), userId)) {
             throw new IllegalArgumentException("Skill assigned by admin is read-only");
         }
         
@@ -1006,7 +1004,7 @@ public class SkillService implements ISkillService {
             }
             
             // 更新 UserSkill 的等級
-            List<UserSkill> userSkills = userSkillDataAccess.findByUserIdAndSkillId(securityUtil.requireCurrentUserId(), skillId);
+            List<UserSkill> userSkills = userSkillDataAccess.findByUserIdAndSkillId(userId, skillId);
             if (!userSkills.isEmpty()) {
                 UserSkill userSkill = userSkills.getFirst();
                 userSkill.setSkillLevel(skillLevel);
@@ -1014,19 +1012,19 @@ public class SkillService implements ISkillService {
             }
         }
         
-        evictCurrentUserSkills(securityUtil.requireCurrentUserId());
+        evictCurrentUserSkills(userId);
     }
 
     @Transactional
     @Override
-    public void updatePersonalSkillLevel(UUID skillId, UUID skillLevelId) {
+    public void updatePersonalSkillLevel(UUID userId, UUID skillId, UUID skillLevelId) {
         if (skillId == null || skillLevelId == null) {
             throw new IllegalArgumentException("Key must not be null");
         }
 
         Skill skill = skillDataAccess.findById(skillId)
                 .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
-        if (!userSkillDataAccess.existsByUserIdAndSkillId(securityUtil.requireCurrentUserId(), skillId)) {
+        if (!userSkillDataAccess.existsByUserIdAndSkillId(userId, skillId)) {
             throw new IllegalArgumentException("Skill is not bind to current user");
         }
 
@@ -1034,7 +1032,7 @@ public class SkillService implements ISkillService {
                 .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
         validateSkillLevelBelongsToSkill(skillLevel, skill);
 
-        List<UserSkill> userSkills = userSkillDataAccess.findByUserIdAndSkillId(securityUtil.requireCurrentUserId(), skillId);
+        List<UserSkill> userSkills = userSkillDataAccess.findByUserIdAndSkillId(userId, skillId);
         if (userSkills.isEmpty()) {
             throw new IllegalArgumentException("Skill is not bind to current user");
         }
@@ -1043,12 +1041,12 @@ public class SkillService implements ISkillService {
         userSkill.setSkillLevel(skillLevel);
         userSkillDataAccess.save(userSkill);
         
-        evictCurrentUserSkills(securityUtil.requireCurrentUserId());
+        evictCurrentUserSkills(userId);
     }
     
     @Transactional
     @Override
-    public void deletePersonalSkill(UUID skillId) {
+    public void deletePersonalSkill(UUID userId, UUID skillId) {
         // 驗證輸入
         if (skillId == null) {
             throw new IllegalArgumentException("Skill ID must not be null");
@@ -1059,14 +1057,14 @@ public class SkillService implements ISkillService {
                 .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
         
         // 驗證是否為擁有者
-        if (!userSkillDataAccess.existsByUserIdAndSkillId(securityUtil.requireCurrentUserId(), skillId)) {
+        if (!userSkillDataAccess.existsByUserIdAndSkillId(userId, skillId)) {
             throw new IllegalArgumentException("You are not the owner of this skill");
         }
 
         // 刪除當前使用者與技能的綁定
-        userSkillDataAccess.deleteByUserIdAndSkillId(securityUtil.requireCurrentUserId(), skillId);
+        userSkillDataAccess.deleteByUserIdAndSkillId(userId, skillId);
         
-        evictCurrentUserSkills(securityUtil.requireCurrentUserId());
+        evictCurrentUserSkills(userId);
     }
 
     private void evictCurrentUserSkills(UUID userId) {

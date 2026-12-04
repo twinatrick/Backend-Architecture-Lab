@@ -8,7 +8,6 @@ import com.example.BackendArchitectureLab.Mapper.ProjectMapper;
 import com.example.BackendArchitectureLab.Service.IProjectQueryService;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
-import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
@@ -50,7 +49,6 @@ public class ProjectQueryService implements IProjectQueryService {
     private final CacheExecutor cacheExecutor;
     private final IProjectDataAccess projectDataAccess;
     private final IUserProjectDataAccess userProjectDataAccess;
-    private final SecurityUtil securityUtil;
     private final ProjectMapper projectMapper;
     private final CacheManager cacheManager;
 
@@ -148,12 +146,11 @@ public class ProjectQueryService implements IProjectQueryService {
     }
 
     @Override
-    public List<ProjectVo> getCurrentUserProjects() {
-        String currentUserId = securityUtil.requireCurrentUserId().toString();
+    public List<ProjectVo> getCurrentUserProjects(UUID userId) {
+        String currentUserId = userId.toString();
         return cacheExecutor.executeCacheableList("projects", "byuser:" + currentUserId, () ->
                 transactionExecutor.executeReadOnly(() -> {
-                    UUID currentUserIdUuid = UUID.fromString(currentUserId);
-                    List<UserProject> userProjects = userProjectDataAccess.findByUserId(currentUserIdUuid);
+                    List<UserProject> userProjects = userProjectDataAccess.findByUserId(userId);
                     return userProjects.stream()
                             .map(UserProject::getProject)
                             .map(projectMapper::toVo)
@@ -163,15 +160,13 @@ public class ProjectQueryService implements IProjectQueryService {
     }
 
     @Override
-    public PageResult<ProjectVo> searchCurrentUserProjects(ProjectSearchQuery query) {
-        String currentUserId = securityUtil.requireCurrentUserId().toString();
+    public PageResult<ProjectVo> searchCurrentUserProjects(UUID userId, ProjectSearchQuery query) {
+        String currentUserId = userId.toString();
         return transactionExecutor.executeReadOnly(() -> {
-            UUID currentUserIdUuid = UUID.fromString(currentUserId);
-
             SEARCH_SORT_POLICY.validate(query.getSortBy(), query.getSortDir());
 
             Page<Project> projectPage = projectDataAccess.searchCurrentUserProjects(
-                currentUserIdUuid.toString(),
+                currentUserId,
                 query
             );
 

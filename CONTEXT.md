@@ -468,3 +468,12 @@ _Avoid_: Blind path skip, Optimistic skip on unknown base, Untracked test bypass
 在共通驗證執行期間，強制檢驗測試框架實際收集並執行的測試案例數必須大於零（Collected Tests > 0），防止因路徑偏移、篩選錯誤或環境異常導致「零測試空跑綠燈」的防禦機制。
 _Avoid_: Zero-test green build, Silent test discovery failure, Empty suite pass.
 
+**Current-User Wrapper Service (當前使用者包裝服務)**:
+位於控制器與共通領域服務之間的外層應用服務（`*CurrentUserService`），專責從認證上下文解析當前登入者識別碼並封裝個人資源操作契約，使控制器完全不接觸認證上下文工具。
+_Avoid_: Controller-bound SecurityUtil, Mixed context domain service, Direct SecurityContext access in controller.
+
+**Context-Agnostic Domain Service (上下文無關共通領域服務)**:
+接收明確傳入之目標使用者識別碼並執行領域規則與擁有權校驗的底層共通業務服務，不依賴 HTTP 請求或認證上下文全域狀態，可供包裝服務、外部 Webhook、排程與跨模組流程安全複用。
+_Avoid_: Implicit current-user service, ThreadLocal-coupled domain logic, HTTP-only service contract.
+
+

@@ -1,5 +1,8 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.PersonalProjectRequest;
+import com.example.BackendArchitectureLab.Service.IProjectCommandService;
+import com.example.BackendArchitectureLab.Service.IProjectQueryService;
 import com.example.BackendArchitectureLab.Vo.ProjectVo;
 import com.example.BackendArchitectureLab.Dto.Query.ProjectSearchQuery;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
@@ -192,7 +195,7 @@ class ProjectQueryServiceTest {
         when(projectMapper.toVo(testProject)).thenReturn(testProjectVo);
 
         // Act
-        List<ProjectVo> result = projectQueryService.getCurrentUserProjects();
+        List<ProjectVo> result = projectQueryService.getCurrentUserProjects(userId);
 
         // Assert
         assertNotNull(result);
@@ -222,7 +225,7 @@ class ProjectQueryServiceTest {
         when(projectMapper.toVo(testProject)).thenReturn(testProjectVo);
 
         // Act
-        PageResult<ProjectVo> result = projectQueryService.searchCurrentUserProjects(query);
+        PageResult<ProjectVo> result = projectQueryService.searchCurrentUserProjects(userId, query);
 
         // Assert
         assertNotNull(result);
@@ -250,11 +253,40 @@ class ProjectQueryServiceTest {
                 .thenReturn(emptyPage);
 
         // Act
-        PageResult<ProjectVo> result = projectQueryService.searchCurrentUserProjects(query);
+        PageResult<ProjectVo> result = projectQueryService.searchCurrentUserProjects(userId, query);
 
         // Assert
         assertNotNull(result);
         assertEquals(0, result.getContent().size());
         assertEquals(0L, result.getTotalElements());
+    }
+
+    @Test
+    void projectCurrentUserServiceShouldResolveCurrentUserIdAndDelegate() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        IProjectCommandService commandDelegate = mock(IProjectCommandService.class);
+        IProjectQueryService queryDelegate = mock(IProjectQueryService.class);
+        when(securityUtil.requireCurrentUserId()).thenReturn(userId);
+
+        ProjectCurrentUserService wrapper = new ProjectCurrentUserService(
+                securityUtil, commandDelegate, queryDelegate);
+
+        wrapper.getCurrentUserProjects();
+        verify(queryDelegate).getCurrentUserProjects(userId);
+
+        ProjectSearchQuery query = new ProjectSearchQuery();
+        wrapper.searchCurrentUserProjects(query);
+        verify(queryDelegate).searchCurrentUserProjects(userId, query);
+
+        PersonalProjectRequest request = new PersonalProjectRequest();
+        wrapper.addPersonalProject(request);
+        verify(commandDelegate).addPersonalProject(userId, request);
+
+        wrapper.updatePersonalProject(projectId, request);
+        verify(commandDelegate).updatePersonalProject(userId, projectId, request);
+
+        wrapper.deletePersonalProject(projectId);
+        verify(commandDelegate).deletePersonalProject(userId, projectId);
     }
 }

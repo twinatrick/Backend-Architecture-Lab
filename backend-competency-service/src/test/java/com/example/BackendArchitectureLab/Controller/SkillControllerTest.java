@@ -1,5 +1,6 @@
 package com.example.BackendArchitectureLab.Controller;
 
+import com.example.BackendArchitectureLab.Service.ISkillCurrentUserService;
 import com.example.BackendArchitectureLab.Service.ISkillService;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.CurrentUserSkillVo;
@@ -30,6 +31,9 @@ class SkillControllerTest {
 
     @Mock
     private ISkillService skillService;
+
+    @Mock
+    private ISkillCurrentUserService skillCurrentUserService;
 
     @InjectMocks
     private SkillController controller;
@@ -128,7 +132,7 @@ class SkillControllerTest {
         skillVo.setName("Java");
         List<CurrentUserSkillVo> list = List.of(skillVo);
 
-        when(skillService.getCurrentUserSkills()).thenReturn(list);
+        when(skillCurrentUserService.getCurrentUserSkills()).thenReturn(list);
 
         ResponseType<List<CurrentUserSkillVo>> response = controller.getCurrentUserSkills();
 
@@ -136,7 +140,7 @@ class SkillControllerTest {
         assertEquals(200, response.getCode());
         assertEquals("當前使用者技能查詢成功", response.getMessage());
         assertEquals(list, response.getData());
-        verify(skillService).getCurrentUserSkills();
+        verify(skillCurrentUserService).getCurrentUserSkills();
     }
 
     @Test
@@ -148,7 +152,7 @@ class SkillControllerTest {
                 .totalElements(0L)
                 .build();
 
-        when(skillService.searchCurrentUserSkills(query)).thenReturn(pageResult);
+        when(skillCurrentUserService.searchCurrentUserSkills(query)).thenReturn(pageResult);
 
         ResponseType<PageResult<CurrentUserSkillVo>> response = controller.searchCurrentUserSkills(query);
 
@@ -156,6 +160,6 @@ class SkillControllerTest {
         assertEquals(200, response.getCode());
         assertEquals("當前使用者技能查詢成功", response.getMessage());
         assertEquals(pageResult, response.getData());
-        verify(skillService).searchCurrentUserSkills(query);
+        verify(skillCurrentUserService).searchCurrentUserSkills(query);
     }
 }

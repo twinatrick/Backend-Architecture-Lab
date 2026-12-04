@@ -1,6 +1,7 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Security.CustomUserDetails;
 import com.example.BackendArchitectureLab.Service.IAuthService;
 import com.example.BackendArchitectureLab.Service.IRoleService;
 import com.example.BackendArchitectureLab.Service.IUserService;
@@ -16,12 +17,16 @@ import com.example.BackendArchitectureLab.Entity.UserRole;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import com.example.BackendArchitectureLab.Vo.RoleVo;
+import com.example.BackendArchitectureLab.Dto.Request.LoginRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SignupRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SuperUserRequest;
 import com.example.BackendArchitectureLab.Vo.UserVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +50,7 @@ public class AuthService implements IAuthService {
     private final UserMapper userMapper;
     private final FunctionMapper functionMapper;
     private final CacheExecutor cacheExecutor;
+    private final AuthenticationManager authenticationManager;
 
     @Value("${superuser.key}")
     private String superUserKey;
@@ -179,6 +185,26 @@ public class AuthService implements IAuthService {
         }
         roleService.userBindRole(String.valueOf(savedUser.getId()), List.of(String.valueOf(adminRole.getId())));
         return savedUser;
+    }
+
+    @Override
+    public String authenticateAndResolveUserId(LoginRequest request) {
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+            );
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        } catch (AuthenticationException e) {
+            throw new AppException("AUTH_ERROR", "Invalid username or password", 401);
+        }
+
+        if (authentication.getPrincipal() instanceof CustomUserDetails userDetails
+                && userDetails.getUser() != null
+                && userDetails.getUser().getId() != null) {
+            return userDetails.getUser().getId().toString();
+        }
+        return null;
     }
 
     private String getCurrentUserEmail() {

@@ -52,11 +52,12 @@ def test_static_checks_java_controller_entity_manager_and_entity():
     files = [
         {
             "filename": "backend-iam/src/main/java/com/example/Controller/UserController.java",
-            "patch": """@@ -1,5 +1,12 @@
+            "patch": """@@ -1,5 +1,13 @@
 +@RestController
 +public class UserController {
 +    private final EntityManager em;
 +    private final UserRepository repo;
++    private final SecurityUtil securityUtil;
 +
 +    public UserEntity getUser() {
 +        return null;
@@ -67,8 +68,10 @@ def test_static_checks_java_controller_entity_manager_and_entity():
     ]
     findings = static_checks.run_static_checks(files)
     rules = [finding_item["rule"] for finding_item in findings]
+    problems = [finding_item["problem"] for finding_item in findings]
     assert any("Controller 與資料層隔離規範" in rule_text for rule_text in rules)
     assert any("Controller 依賴規範" in rule_text for rule_text in rules)
+    assert any("SecurityUtil" in problem_text for problem_text in problems)
     assert any("Entity 使用規範" in rule_text for rule_text in rules)
 
 

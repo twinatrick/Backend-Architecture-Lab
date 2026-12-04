@@ -13,7 +13,6 @@ import com.example.BackendArchitectureLab.Entity.SkillLevel;
 import com.example.BackendArchitectureLab.Entity.UserProject;
 import com.example.BackendArchitectureLab.Service.IProjectSkillService;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
-import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.ProjectSkillVo;
 import lombok.RequiredArgsConstructor;
@@ -44,7 +43,6 @@ public class ProjectSkillService implements IProjectSkillService {
     private final IUserSkillDataAccess userSkillDataAccess;
     private final ISkillLevelDataAccess skillLevelDataAccess;
     private final ISkillDataAccess skillDataAccess;
-    private final SecurityUtil securityUtil;
 
     @Override
     public List<ProjectSkillVo> getProjectSkills(UUID projectId) {
@@ -81,15 +79,13 @@ public class ProjectSkillService implements IProjectSkillService {
     }
 
     @Override
-    public List<ProjectSkillVo> getPersonalProjectSkills(UUID projectId) {
+    public List<ProjectSkillVo> getPersonalProjectSkills(UUID userId, UUID projectId) {
         if (projectId == null) {
             throw new IllegalArgumentException("Project ID must not be null");
         }
 
-        UUID currentUserId = securityUtil.requireCurrentUserId();
-
         // 驗證是否為可見專案
-        if (!userProjectDataAccess.existsByUserIdAndProjectId(currentUserId, projectId)) {
+        if (!userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)) {
             throw new IllegalArgumentException("You do not have access to this project");
         }
 
@@ -99,11 +95,10 @@ public class ProjectSkillService implements IProjectSkillService {
     @Transactional
     @Override
     @CacheEvict(value = "projectSkills", key = "#projectId")
-    public void bindPersonalProjectSkill(UUID projectId, UUID skillId, UUID skillLevelId) {
-        UUID currentUserId = securityUtil.requireCurrentUserId();
+    public void bindPersonalProjectSkill(UUID userId, UUID projectId, UUID skillId, UUID skillLevelId) {
         validateBindingInput(projectId, skillId, skillLevelId);
-        ensureCanManageProjectBinding(projectId, currentUserId);
-        ensureSkillVisibleToCurrentUser(skillId, currentUserId);
+        ensureCanManageProjectBinding(projectId, userId);
+        ensureSkillVisibleToCurrentUser(skillId, userId);
 
         if (projectSkillDataAccess.existsByProjectIdAndSkillId(projectId, skillId)) {
             throw new IllegalArgumentException("Skill already bind to project");
@@ -123,11 +118,10 @@ public class ProjectSkillService implements IProjectSkillService {
     @Transactional
     @Override
     @CacheEvict(value = "projectSkills", key = "#projectId")
-    public void updatePersonalProjectSkillLevel(UUID projectId, UUID skillId, UUID skillLevelId) {
-        UUID currentUserId = securityUtil.requireCurrentUserId();
+    public void updatePersonalProjectSkillLevel(UUID userId, UUID projectId, UUID skillId, UUID skillLevelId) {
         validateBindingInput(projectId, skillId, skillLevelId);
-        ensureCanManageProjectBinding(projectId, currentUserId);
-        ensureSkillVisibleToCurrentUser(skillId, currentUserId);
+        ensureCanManageProjectBinding(projectId, userId);
+        ensureSkillVisibleToCurrentUser(skillId, userId);
 
         ProjectSkill projectSkill = projectSkillDataAccess.findByProjectIdAndSkillId(projectId, skillId)
                 .orElseThrow(() -> new IllegalArgumentException("Skill binding not found for project"));
@@ -140,13 +134,12 @@ public class ProjectSkillService implements IProjectSkillService {
     @Transactional
     @Override
     @CacheEvict(value = "projectSkills", key = "#projectId")
-    public void unbindPersonalProjectSkill(UUID projectId, UUID skillId) {
-        UUID currentUserId = securityUtil.requireCurrentUserId();
+    public void unbindPersonalProjectSkill(UUID userId, UUID projectId, UUID skillId) {
         if (projectId == null || skillId == null) {
             throw new IllegalArgumentException("Key must not be null");
         }
 
-        ensureCanManageProjectBinding(projectId, currentUserId);
+        ensureCanManageProjectBinding(projectId, userId);
 
         if (!projectSkillDataAccess.existsByProjectIdAndSkillId(projectId, skillId)) {
             throw new IllegalArgumentException("Skill binding not found for project");
@@ -209,17 +202,16 @@ public class ProjectSkillService implements IProjectSkillService {
     @Transactional
     @Override
     @CacheEvict(value = "projectSkills", key = "#projectId")
-    public void rebindPersonalProjectSkills(UUID projectId, Map<UUID, UUID> skillLevelMapping) {
-        UUID currentUserId = securityUtil.requireCurrentUserId();
+    public void rebindPersonalProjectSkills(UUID userId, UUID projectId, Map<UUID, UUID> skillLevelMapping) {
         if (projectId == null) {
             throw new IllegalArgumentException("Key must not be null");
         }
 
-        ensureCanManageProjectBinding(projectId, currentUserId);
+        ensureCanManageProjectBinding(projectId, userId);
 
         Map<UUID, UUID> targetMap = normalizeSkillLevelMapping(skillLevelMapping);
         for (UUID skillId : targetMap.keySet()) {
-            ensureSkillVisibleToCurrentUser(skillId, currentUserId);
+            ensureSkillVisibleToCurrentUser(skillId, userId);
         }
 
         doRebindProjectSkills(projectId, targetMap);

@@ -16,10 +16,12 @@ import com.example.BackendArchitectureLab.Exception.AppException;
 import com.example.BackendArchitectureLab.Mapper.MealPhotoMapperImpl;
 import com.example.BackendArchitectureLab.Mapper.MealRecordMapperImpl;
 import com.example.BackendArchitectureLab.Mapper.MealRestaurantLocationMapperImpl;
+import com.example.BackendArchitectureLab.Security.AuthenticatedUser;
 import com.example.BackendArchitectureLab.Service.MealGooglePlacesClient;
 import com.example.BackendArchitectureLab.Service.MealLocalOcrEngine;
 import com.example.BackendArchitectureLab.Service.MealPhotoStorage;
 import com.example.BackendArchitectureLab.Util.MealImageValidator;
+import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.MealLineBindingCodeVo;
 import com.example.BackendArchitectureLab.Vo.MealPhotoVo;
@@ -45,12 +47,16 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -90,6 +96,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         MealReceiptService.class,
         MealRestaurantLocationService.class,
         MealLineService.class,
+        MealCurrentUserService.class,
         MealRecordDataAccess.class,
         MealMediaDataAccess.class,
         MealReceiptDataAccess.class,
@@ -110,6 +117,7 @@ class MealWorkflowTest {
     @Autowired private MealReceiptService receipts;
     @Autowired private MealRestaurantLocationService locations;
     @Autowired private MealLineService lineService;
+    @Autowired private MealCurrentUserService currentUserService;
     @Autowired private MealMediaCleanupWorker worker;
     @Autowired private MealScheduledMaintenanceWorker maintenanceWorker;
     @Autowired private MealProperties properties;
@@ -696,6 +704,69 @@ class MealWorkflowTest {
         }
     }
 
+    @Test
+    void currentUserServiceResolvesAuthenticatedUserAndStreamsMedia() throws Exception {
+        AuthenticatedUser principal = new AuthenticatedUser("user@example.com", userId.toString(), List.of());
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+        try {
+            MealRecordVo created = currentUserService.create(request("排骨便當", "120.00"));
+            assertEquals("排骨便當", currentUserService.get(created.getId()).getMealName());
+
+            CreateMealRequest updateReq = request("雞腿便當", "135.00");
+            MealRecordVo updated = currentUserService.update(created.getId(), created.getRevision(), updateReq);
+            assertEquals("雞腿便當", updated.getMealName());
+            assertEquals(1, currentUserService.search(new MealSearchQuery()).getTotalElements());
+            assertNotNull(currentUserService.streamMealsChunked(50));
+
+            MealPhotoVo photo = currentUserService.uploadPhoto(created.getId(), UUID.randomUUID(), image(0x336699));
+            assertEquals(1, currentUserService.listPhotos(created.getId()).size());
+            ResponseEntity<StreamingResponseBody> photoStream = currentUserService.streamPhotoContent(created.getId(), photo.getId());
+            // 即使在寫入串流時 SecurityContext 已清空，先前已於外層包裝服務鎖定 userId 仍可正常串流
+            SecurityContextHolder.clearContext();
+            ByteArrayOutputStream mealPhotoOut = new ByteArrayOutputStream();
+            photoStream.getBody().writeTo(mealPhotoOut);
+            assertTrue(mealPhotoOut.size() > 0);
+
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+            currentUserService.deletePhoto(created.getId(), photo.getId());
+
+            ResolveRestaurantLocationRequest locReq = new ResolveRestaurantLocationRequest();
+            locReq.setDisplayName("好味便當");
+            locReq.setFloorText("1F");
+            locReq.setLatitude(new BigDecimal("25.0339640"));
+            locReq.setLongitude(new BigDecimal("121.5644680"));
+            MealRestaurantLocationVo loc = currentUserService.resolveOrUpdateLocation(locReq);
+            assertEquals(1, currentUserService.listLocations(0, 10).getTotalElements());
+            properties.setGoogleEnabled(true);
+            properties.setGoogleAuthorizedBackgroundTracking(true);
+            assertNotNull(currentUserService.checkLocationStatusNow(loc.getId()));
+
+            MealReceiptVo receipt = currentUserService.createReceipt(UUID.randomUUID());
+            MealPhotoVo rPhoto = currentUserService.uploadReceiptPhoto(receipt.getId(), UUID.randomUUID(), image(0x445566));
+            ocrEngine.nextResult = new MealLocalOcrEngine.OcrExecutionResult(
+                    true,
+                    "雞腿便當 135",
+                    List.of(new MealReceiptOcrCandidateVo(0, "雞腿便當", new BigDecimal("135.00"))),
+                    null);
+            assertEquals("SUCCEEDED", currentUserService.runReceiptOcr(receipt.getId()).getOcrStatus());
+            assertNotNull(currentUserService.getReceipt(receipt.getId()));
+            ResponseEntity<StreamingResponseBody> receiptStream = currentUserService.streamReceiptPhotoContent(receipt.getId(), rPhoto.getId());
+            ByteArrayOutputStream receiptPhotoOut = new ByteArrayOutputStream();
+            receiptStream.getBody().writeTo(receiptPhotoOut);
+            assertTrue(receiptPhotoOut.size() > 0);
+            currentUserService.deleteReceipt(receipt.getId());
+
+            assertNotNull(currentUserService.generateBindingCode().getBindingCode());
+            assertFalse(currentUserService.getBindingStatus().isBound());
+            currentUserService.unbindByUser();
+            currentUserService.delete(created.getId());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
     private int count(String table) {
         return jdbc.queryForObject("select count(*) from " + table, Integer.class);
     }
@@ -735,6 +806,7 @@ class MealWorkflowTest {
     static class Dependencies {
         @Bean ObjectMapper mealObjectMapper() { return new ObjectMapper().findAndRegisterModules(); }
         @Bean LocalValidatorFactoryBean validator() { return new LocalValidatorFactoryBean(); }
+        @Bean SecurityUtil securityUtil() { return new SecurityUtil(Optional.empty()); }
         @Bean MemoryStorage storage() { return new MemoryStorage(); }
         @Bean FakeGooglePlacesClient googlePlacesClient() { return new FakeGooglePlacesClient(); }
         @Bean FakeLocalOcrEngine ocrEngine() { return new FakeLocalOcrEngine(); }

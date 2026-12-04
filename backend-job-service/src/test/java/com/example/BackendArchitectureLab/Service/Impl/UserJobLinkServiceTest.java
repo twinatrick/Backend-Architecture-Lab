@@ -13,6 +13,7 @@ import com.example.BackendArchitectureLab.Feign.UserServiceFeignClient;
 import com.example.BackendArchitectureLab.Mapper.UserJobLinkMapper;
 import com.example.BackendArchitectureLab.Service.IUserJobLinkService;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
+import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -493,5 +494,24 @@ class UserJobLinkServiceTest {
         assertEquals("排序欄位錯誤", exception.getErrorType());
         assertEquals(400, exception.getHttpStatus());
         verify(userJobLinkDataAccess, never()).searchUserJobLinks(any());
+    }
+
+    @Test
+    @DisplayName("Should resolve current user and delegate in UserJobLinkCurrentUserService")
+    void testUserJobLinkCurrentUserService() {
+        SecurityUtil securityUtil = mock(SecurityUtil.class);
+        IUserJobLinkService delegate = mock(IUserJobLinkService.class);
+        when(securityUtil.requireCurrentUserId()).thenReturn(userId);
+
+        UserJobLinkCurrentUserService wrapper = new UserJobLinkCurrentUserService(securityUtil, delegate);
+
+        wrapper.addJobToCurrentUser(jobPostingId.toString());
+        verify(delegate).addJobToCurrentUser(userId.toString(), jobPostingId.toString());
+
+        wrapper.removeJobFromCurrentUser(jobPostingId.toString());
+        verify(delegate).removeJobFromCurrentUser(userId.toString(), jobPostingId.toString());
+
+        wrapper.getCurrentUserJobLinks();
+        verify(delegate).getCurrentUserJobLinks(userId.toString());
     }
 }

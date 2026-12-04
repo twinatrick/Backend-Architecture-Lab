@@ -5,24 +5,17 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiBody;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationAuth;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequest;
-import com.example.BackendArchitectureLab.Exception.AppException;
-import com.example.BackendArchitectureLab.Security.CustomUserDetails;
-import com.example.BackendArchitectureLab.Security.JwtAuthenticationToken;
-import com.example.BackendArchitectureLab.Service.IAuthService;
 import com.example.BackendArchitectureLab.Dto.Request.LoginRequest;
-import com.example.BackendArchitectureLab.Vo.Response.Token;
-import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Dto.Request.SignupRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SuperUserRequest;
+import com.example.BackendArchitectureLab.Security.JwtAuthenticationToken;
+import com.example.BackendArchitectureLab.Service.IAuthService;
+import com.example.BackendArchitectureLab.Vo.Response.Token;
+import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Vo.UserVo;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.jose4j.lang.JoseException;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,8 +33,6 @@ public class AuthController {
     private final HttpServletResponse httpResponse;
 
     private final JwtAuthenticationToken jwtUtils;
-
-    private final AuthenticationManager authenticationManager;
 
     @Ignore
     @PostMapping("/signup")
@@ -62,23 +53,7 @@ public class AuthController {
     @PostMapping("/login")
     @ApiOperationAuth(summary = "使用者登入", description = "驗證使用者憑證並回傳 JWT access token。")
     public ResponseType<Token> login(@ApiBody(description = "使用者登入憑證") LoginRequest request) throws JoseException {
-        Authentication authentication;
-        try {
-            authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
-            );
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-        } catch (AuthenticationException e) {
-            throw new AppException("AUTH_ERROR", "Invalid username or password", 401);
-        }
-
-        String userId = null;
-        if (authentication.getPrincipal() instanceof CustomUserDetails userDetails
-                && userDetails.getUser() != null
-                && userDetails.getUser().getId() != null) {
-            userId = userDetails.getUser().getId().toString();
-        }
-
+        String userId = authService.authenticateAndResolveUserId(request);
         String token = jwtUtils.generateJWT(request.getEmail(), userId);
 
         httpResponse.addHeader("Authorization", "Bearer " + token);

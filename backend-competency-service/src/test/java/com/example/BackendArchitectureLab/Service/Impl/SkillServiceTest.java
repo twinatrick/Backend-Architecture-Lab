@@ -11,6 +11,7 @@ import com.example.BackendArchitectureLab.Entity.*;
 import com.example.BackendArchitectureLab.Service.Impl.SkillService;
 import com.example.BackendArchitectureLab.DataAccess.*;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Service.ISkillService;
 import com.example.BackendArchitectureLab.Service.IUserGateway;
 import com.example.BackendArchitectureLab.Mapper.SkillMapper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
@@ -277,7 +278,7 @@ class SkillServiceTest {
         when(userProjectDataAccess.findByUserId(testUserId)).thenReturn(Collections.emptyList());
 
         // Act
-        List<CurrentUserSkillVo> result = skillService.getCurrentUserSkills();
+        List<CurrentUserSkillVo> result = skillService.getCurrentUserSkills(testUserId);
 
         // Assert
         assertNotNull(result);
@@ -328,7 +329,7 @@ class SkillServiceTest {
         when(skillMapper.toVo(projectSkill)).thenReturn(pythonVo);
 
         // Act
-        List<CurrentUserSkillVo> result = skillService.getCurrentUserSkills();
+        List<CurrentUserSkillVo> result = skillService.getCurrentUserSkills(testUserId);
 
         // Assert
         assertNotNull(result);
@@ -360,7 +361,7 @@ class SkillServiceTest {
         when(userProjectDataAccess.findByUserId(testUserId)).thenReturn(Collections.emptyList());
 
         // Act
-        PageResult<CurrentUserSkillVo> result = skillService.searchCurrentUserSkills(query);
+        PageResult<CurrentUserSkillVo> result = skillService.searchCurrentUserSkills(testUserId, query);
 
         // Assert
         assertNotNull(result);
@@ -405,7 +406,7 @@ class SkillServiceTest {
         when(skillMapper.toVo(skill2)).thenReturn(skillVo2);
 
         // Act
-        PageResult<CurrentUserSkillVo> result = skillService.searchCurrentUserSkills(query);
+        PageResult<CurrentUserSkillVo> result = skillService.searchCurrentUserSkills(testUserId, query);
 
         // Assert
         assertNotNull(result);
@@ -1111,7 +1112,7 @@ class SkillServiceTest {
         when(userSkillDataAccess.findByUserId(testUserId)).thenReturn(List.of(userSkill));
         when(userProjectDataAccess.findByUserId(testUserId)).thenReturn(Collections.emptyList());
 
-        PageResult<CurrentUserSkillVo> result = skillService.searchCurrentUserSkills(query);
+        PageResult<CurrentUserSkillVo> result = skillService.searchCurrentUserSkills(testUserId, query);
 
         assertNotNull(result);
         assertEquals(1, result.getContent().size());
@@ -1138,7 +1139,7 @@ class SkillServiceTest {
         when(userSkillDataAccess.findByUserId(testUserId)).thenReturn(List.of(userSkill));
         when(userProjectDataAccess.findByUserId(testUserId)).thenReturn(Collections.emptyList());
 
-        PageResult<CurrentUserSkillVo> result = skillService.searchCurrentUserSkills(query);
+        PageResult<CurrentUserSkillVo> result = skillService.searchCurrentUserSkills(testUserId, query);
 
         assertNotNull(result);
         assertEquals(1, result.getContent().size());
@@ -1161,7 +1162,7 @@ class SkillServiceTest {
         when(skillMapper.toVo(testSkill)).thenReturn(testSkillVo);
         
         // Act
-        SkillVo result = skillService.addPersonalSkill(request);
+        SkillVo result = skillService.addPersonalSkill(testUserId, request);
         
         // Assert
         assertNotNull(result);
@@ -1192,7 +1193,7 @@ class SkillServiceTest {
         when(skillLevelDataAccess.save(any(SkillLevel.class))).thenReturn(createdLevel);
         when(skillMapper.toVo(testSkill)).thenReturn(testSkillVo);
 
-        SkillVo result = skillService.addPersonalSkill(request);
+        SkillVo result = skillService.addPersonalSkill(userId, request);
 
         assertNotNull(result);
         verify(skillLevelDataAccess).save(any(SkillLevel.class));
@@ -1213,7 +1214,7 @@ class SkillServiceTest {
         when(skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(testSkill.getId())).thenReturn(List.of());
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.addPersonalSkill(request)
+                skillService.addPersonalSkill(userId, request)
         );
         assertEquals("Skill level data is required", exception.getMessage());
     }
@@ -1226,7 +1227,7 @@ class SkillServiceTest {
         
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.addPersonalSkill(request)
+                skillService.addPersonalSkill(testUserId, request)
         );
         assertEquals("Name must not be null", exception.getMessage());
     }
@@ -1241,7 +1242,7 @@ class SkillServiceTest {
         
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.addPersonalSkill(request)
+                skillService.addPersonalSkill(testUserId, request)
         );
         assertEquals("Name already exists", exception.getMessage());
     }
@@ -1260,7 +1261,7 @@ class SkillServiceTest {
         when(skillMapper.toVo(testSkill)).thenReturn(testSkillVo);
         
         // Act
-        skillService.addPersonalSkill(request);
+        skillService.addPersonalSkill(testUserId, request);
         
         // Assert
         verify(userSkillDataAccess).save(argThat(userSkill ->
@@ -1283,7 +1284,7 @@ class SkillServiceTest {
         when(skillMapper.toVo(testSkill)).thenReturn(testSkillVo);
         
         // Act
-        skillService.addPersonalSkill(request);
+        skillService.addPersonalSkill(testUserId, request);
         
         // Assert
         verify(userSkillDataAccess).save(argThat(userSkill ->
@@ -1303,7 +1304,7 @@ class SkillServiceTest {
         when(userSkillDataAccess.existsByUserIdAndSkillId(testUserId, testSkillId)).thenReturn(true);
         
         // Act
-        skillService.updatePersonalSkill(testSkillId, request);
+        skillService.updatePersonalSkill(testUserId, testSkillId, request);
         
         // Assert
         verify(skillDataAccess).save(argThat(skill ->
@@ -1324,7 +1325,7 @@ class SkillServiceTest {
         
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.updatePersonalSkill(testSkillId, request)
+                skillService.updatePersonalSkill(testUserId, testSkillId, request)
         );
         assertEquals("You are not the owner of this skill", exception.getMessage());
     }
@@ -1342,7 +1343,7 @@ class SkillServiceTest {
         when(userSkillDataAccess.existsByUserIdAndSkillId(testUserId, testSkillId)).thenReturn(true);
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.updatePersonalSkill(testSkillId, request)
+                skillService.updatePersonalSkill(testUserId, testSkillId, request)
         );
         assertEquals("Skill assigned by admin is read-only", exception.getMessage());
     }
@@ -1366,7 +1367,7 @@ class SkillServiceTest {
         when(skillLevelDataAccess.findById(newLevel.getId())).thenReturn(Optional.of(newLevel));
         when(userSkillDataAccess.findByUserIdAndSkillId(testUserId, testSkillId)).thenReturn(List.of(userSkill));
 
-        skillService.updatePersonalSkillLevel(testSkillId, newLevel.getId());
+        skillService.updatePersonalSkillLevel(testUserId, testSkillId, newLevel.getId());
 
         verify(userSkillDataAccess).save(userSkill);
         assertEquals(newLevel, userSkill.getSkillLevel());
@@ -1382,7 +1383,7 @@ class SkillServiceTest {
         
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.updatePersonalSkill(testSkillId, request)
+                skillService.updatePersonalSkill(testUserId, testSkillId, request)
         );
         assertEquals("Skill not found", exception.getMessage());
     }
@@ -1395,7 +1396,7 @@ class SkillServiceTest {
         when(userSkillDataAccess.existsByUserIdAndSkillId(testUserId, testSkillId)).thenReturn(true);
         
         // Act
-        skillService.deletePersonalSkill(testSkillId);
+        skillService.deletePersonalSkill(testUserId, testSkillId);
         
         // Assert
         verify(userSkillDataAccess).deleteByUserIdAndSkillId(testUserId, testSkillId);
@@ -1412,7 +1413,7 @@ class SkillServiceTest {
         
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.deletePersonalSkill(testSkillId)
+                skillService.deletePersonalSkill(testUserId, testSkillId)
         );
         assertEquals("You are not the owner of this skill", exception.getMessage());
     }
@@ -1424,7 +1425,7 @@ class SkillServiceTest {
         
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.deletePersonalSkill(testSkillId)
+                skillService.deletePersonalSkill(testUserId, testSkillId)
         );
         assertEquals("Skill not found", exception.getMessage());
     }
@@ -1684,5 +1685,37 @@ class SkillServiceTest {
         // Assert
         assertNotNull(events);
         assertTrue(events.stream().anyMatch(e -> "error".equals(e.event())));
+    }
+
+    @Test
+    void skillCurrentUserServiceShouldResolveCurrentUserIdAndDelegate() {
+        ISkillService delegate = mock(ISkillService.class);
+        when(securityUtil.requireCurrentUserId()).thenReturn(testUserId);
+        SkillCurrentUserService wrapper = new SkillCurrentUserService(securityUtil, delegate);
+
+        wrapper.getCurrentUserSkills();
+        verify(delegate).getCurrentUserSkills(testUserId);
+
+        SkillSearchQuery query = new SkillSearchQuery();
+        wrapper.searchCurrentUserSkills(query);
+        verify(delegate).searchCurrentUserSkills(testUserId, query);
+
+        PersonalSkillRequest request = new PersonalSkillRequest();
+        wrapper.addPersonalSkill(request);
+        verify(delegate).addPersonalSkill(testUserId, request);
+
+        wrapper.updatePersonalSkill(testSkillId, request);
+        verify(delegate).updatePersonalSkill(testUserId, testSkillId, request);
+
+        UUID levelId = UUID.randomUUID();
+        wrapper.updatePersonalSkillLevel(testSkillId, levelId);
+        verify(delegate).updatePersonalSkillLevel(testUserId, testSkillId, levelId);
+
+        wrapper.deletePersonalSkill(testSkillId);
+        verify(delegate).deletePersonalSkill(testUserId, testSkillId);
+
+        Map<UUID, UUID> mappings = Map.of(testSkillId, levelId);
+        wrapper.rebindCurrentUserSkills(mappings);
+        verify(delegate).rebindUserSkills(testUserId, mappings);
     }
 }
