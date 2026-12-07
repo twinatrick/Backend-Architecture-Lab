@@ -6,6 +6,7 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiQuery;
 import com.example.BackendArchitectureLab.Annotation.RequirePermission;
 import com.example.BackendArchitectureLab.Dto.Query.SkillSearchQuery;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
+import com.example.BackendArchitectureLab.Service.ISkillCurrentUserService;
 import com.example.BackendArchitectureLab.Service.ISkillService;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequest;
@@ -36,6 +37,7 @@ import java.util.UUID;
 @ApiControllerTag(name = "Skills", description = "技能管理相關 API")
 public class SkillController {
     private final ISkillService skillService;
+    private final ISkillCurrentUserService skillCurrentUserService;
 
     @PostMapping
     @RequirePermission("Edit")
@@ -104,7 +106,7 @@ public class SkillController {
     @RequirePermission("View")
     @ApiOperationOk(summary = "取得當前使用者技能", description = "合併 USER（直接綁定）和 PROJECT（專案技能）兩個來源，每筆標記 sourceType。管理者指派技能可查看但不可透過個人 API 修改；可依權限進行綁定關聯。")
     public ResponseType<List<CurrentUserSkillVo>> getCurrentUserSkills() {
-        return ResponseType.Success(skillService.getCurrentUserSkills(), "當前使用者技能查詢成功");
+        return ResponseType.Success(skillCurrentUserService.getCurrentUserSkills(), "當前使用者技能查詢成功");
     }
 
     @PostMapping("/current/search")
@@ -112,6 +114,6 @@ public class SkillController {
     @ApiOperationBadRequest(summary = "搜尋當前使用者技能（分頁）", description = "在合併後的技能列表中搜尋，支援 name、description、createdBy 查詢條件。管理者指派技能可查詢但不可透過個人 API 修改；可依權限進行綁定關聯。")
     public ResponseType<PageResult<CurrentUserSkillVo>> searchCurrentUserSkills(
             @ApiBody(description = "分頁搜尋條件") SkillSearchQuery query) {
-        return ResponseType.Success(skillService.searchCurrentUserSkills(query), "當前使用者技能查詢成功");
+        return ResponseType.Success(skillCurrentUserService.searchCurrentUserSkills(query), "當前使用者技能查詢成功");
     }
 }

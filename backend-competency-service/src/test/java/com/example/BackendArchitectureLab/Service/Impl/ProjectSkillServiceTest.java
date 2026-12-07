@@ -38,6 +38,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -113,7 +114,7 @@ class ProjectSkillServiceTest {
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(level));
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(visibleSkill));
 
-        projectSkillService.bindPersonalProjectSkill(projectId, skillId, levelId);
+        projectSkillService.bindPersonalProjectSkill(userId, projectId, skillId, levelId);
 
         verify(projectSkillDataAccess).save(any(ProjectSkill.class));
     }
@@ -131,7 +132,7 @@ class ProjectSkillServiceTest {
         when(userProjectDataAccess.findByUserId(userId)).thenReturn(List.of());
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> projectSkillService.bindPersonalProjectSkill(projectId, skillId, levelId));
+                () -> projectSkillService.bindPersonalProjectSkill(userId, projectId, skillId, levelId));
         assertEquals("Skill is not visible to current user", exception.getMessage());
     }
 
@@ -161,7 +162,7 @@ class ProjectSkillServiceTest {
         level.setSkill(skill);
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(level));
 
-        projectSkillService.updatePersonalProjectSkillLevel(projectId, skillId, levelId);
+        projectSkillService.updatePersonalProjectSkillLevel(userId, projectId, skillId, levelId);
 
         verify(projectSkillDataAccess).save(projectSkill);
         assertEquals(level, projectSkill.getSkillLevel());
@@ -177,7 +178,7 @@ class ProjectSkillServiceTest {
         when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
         when(projectSkillDataAccess.existsByProjectIdAndSkillId(projectId, skillId)).thenReturn(true);
 
-        projectSkillService.unbindPersonalProjectSkill(projectId, skillId);
+        projectSkillService.unbindPersonalProjectSkill(userId, projectId, skillId);
 
         verify(projectSkillDataAccess).deleteByProjectIdAndSkillId(projectId, skillId);
     }
@@ -209,7 +210,7 @@ class ProjectSkillServiceTest {
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(visibleSkill));
 
         Map<UUID, UUID> mapping = Map.of(skillId, levelId);
-        projectSkillService.rebindPersonalProjectSkills(projectId, mapping);
+        projectSkillService.rebindPersonalProjectSkills(userId, projectId, mapping);
 
         verify(projectSkillDataAccess).save(any(ProjectSkill.class));
     }
@@ -225,5 +226,30 @@ class ProjectSkillServiceTest {
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void projectSkillCurrentUserServiceShouldResolveCurrentUserIdAndDelegate() {
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID skillId = UUID.randomUUID();
+        UUID levelId = UUID.randomUUID();
+        IProjectSkillService delegate = mock(IProjectSkillService.class);
+        when(securityUtil.requireCurrentUserId()).thenReturn(userId);
+
+        ProjectSkillCurrentUserService wrapper = new ProjectSkillCurrentUserService(securityUtil, delegate);
+
+        wrapper.bindPersonalProjectSkill(projectId, skillId, levelId);
+        verify(delegate).bindPersonalProjectSkill(userId, projectId, skillId, levelId);
+
+        wrapper.unbindPersonalProjectSkill(projectId, skillId);
+        verify(delegate).unbindPersonalProjectSkill(userId, projectId, skillId);
+
+        Map<UUID, UUID> mappings = Map.of(skillId, levelId);
+        wrapper.rebindPersonalProjectSkills(projectId, mappings);
+        verify(delegate).rebindPersonalProjectSkills(userId, projectId, mappings);
+
+        wrapper.getPersonalProjectSkills(projectId);
+        verify(delegate).getPersonalProjectSkills(userId, projectId);
     }
 }

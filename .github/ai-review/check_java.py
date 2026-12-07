@@ -213,6 +213,17 @@ def check_java_file(
                     "違反 MVC 分層職責與資料隔離",
                     "Controller 僅可注入 Service 介面，透過 Vo 進行互動",
                 ))
+            if not is_test and re.search(
+                r"\b(?:SecurityUtil|SecurityContextHolder)\b", line
+            ):
+                findings.append(make_finding(
+                    path, idx, "HIGH", "ARCHITECTURE",
+                    RULE_CONTROLLER_DEPENDENCY,
+                    "Controller 嚴禁直接注入或呼叫 SecurityUtil / SecurityContextHolder",
+                    raw_line.strip(),
+                    "違反 Controller 與認證上下文隔離原則",
+                    "改由外層 *CurrentUserService 或 AuthService 解析認證上下文",
+                ))
             if re.search(r"public\s+(?:ResponseEntity<)?\w+Entity(?:>)?\s+\w+\(", line):
                 findings.append(make_finding(
                     path, idx, "HIGH", "ARCHITECTURE",

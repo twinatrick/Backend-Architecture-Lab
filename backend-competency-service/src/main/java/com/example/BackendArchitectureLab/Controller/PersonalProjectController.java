@@ -6,8 +6,8 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequ
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationOk;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiPath;
 import com.example.BackendArchitectureLab.Annotation.RequirePermission;
-import com.example.BackendArchitectureLab.Service.IProjectCommandService;
-import com.example.BackendArchitectureLab.Service.IProjectSkillService;
+import com.example.BackendArchitectureLab.Service.IProjectCurrentUserService;
+import com.example.BackendArchitectureLab.Service.IProjectSkillCurrentUserService;
 import com.example.BackendArchitectureLab.Dto.Request.PersonalProjectRequest;
 import com.example.BackendArchitectureLab.Dto.Request.PersonalProjectSkillBindRequest;
 import com.example.BackendArchitectureLab.Dto.Request.PersonalProjectSkillLevelRequest;
@@ -30,15 +30,15 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @ApiControllerTag(name = "Personal Projects", description = "個人專案管理相關 API")
 public class PersonalProjectController {
-    private final IProjectCommandService projectCommandService;
-    private final IProjectSkillService projectSkillService;
+    private final IProjectCurrentUserService projectCurrentUserService;
+    private final IProjectSkillCurrentUserService projectSkillCurrentUserService;
 
     @PostMapping
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "新增個人專案", description = "新增個人專案，自動綁定當前使用者")
     public ResponseType<ProjectVo> addPersonalProject(
             @ApiBody(description = "新增個人專案請求資料") PersonalProjectRequest request) {
-        ProjectVo projectVo = projectCommandService.addPersonalProject(request);
+        ProjectVo projectVo = projectCurrentUserService.addPersonalProject(request);
         return ResponseType.Success(projectVo, "個人專案新增成功");
     }
 
@@ -48,7 +48,7 @@ public class PersonalProjectController {
     public ResponseType<String> updatePersonalProject(
             @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId,
             @ApiBody(description = "更新個人專案請求資料") PersonalProjectRequest request) {
-        projectCommandService.updatePersonalProject(projectId, request);
+        projectCurrentUserService.updatePersonalProject(projectId, request);
         return ResponseType.Success("個人專案更新成功");
     }
 
@@ -57,7 +57,7 @@ public class PersonalProjectController {
     @ApiOperationBadRequest(summary = "刪除個人專案", description = "刪除個人專案，僅限專屬。")
     public ResponseType<String> deletePersonalProject(
             @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId) {
-        projectCommandService.deletePersonalProject(projectId);
+        projectCurrentUserService.deletePersonalProject(projectId);
         return ResponseType.Success("個人專案刪除成功");
     }
 
@@ -66,7 +66,7 @@ public class PersonalProjectController {
     @ApiOperationOk(summary = "取得個人專案技能", description = "獲取個人專屬的專案綁定的所有技能與等級詳細資訊，會驗證當前使用者權限。")
     public ResponseType<List<ProjectSkillVo>> getPersonalProjectSkills(
             @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId) {
-        List<ProjectSkillVo> skills = projectSkillService.getPersonalProjectSkills(projectId);
+        List<ProjectSkillVo> skills = projectSkillCurrentUserService.getPersonalProjectSkills(projectId);
         return ResponseType.Success(skills, "個人專案技能查詢成功");
     }
 
@@ -76,7 +76,7 @@ public class PersonalProjectController {
     public ResponseType<String> bindPersonalProjectSkill(
             @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId,
             @ApiBody(description = "綁定個人專案技能請求資料") PersonalProjectSkillBindRequest request) {
-        projectSkillService.bindPersonalProjectSkill(
+        projectSkillCurrentUserService.bindPersonalProjectSkill(
                 projectId,
                 UUID.fromString(request.getSkillId()),
                 UUID.fromString(request.getSkillLevelId())
@@ -91,7 +91,7 @@ public class PersonalProjectController {
             @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId,
             @ApiPath(name = "skillId", description = "目標技能 UUID", format = "uuid") UUID skillId,
             @ApiBody(description = "更新個人專案技能等級請求資料") PersonalProjectSkillLevelRequest request) {
-        projectSkillService.updatePersonalProjectSkillLevel(projectId, skillId, UUID.fromString(request.getSkillLevelId()));
+        projectSkillCurrentUserService.updatePersonalProjectSkillLevel(projectId, skillId, UUID.fromString(request.getSkillLevelId()));
         return ResponseType.Success("個人專案技能等級更新成功");
     }
 
@@ -101,7 +101,7 @@ public class PersonalProjectController {
     public ResponseType<String> unbindPersonalProjectSkill(
             @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId,
             @ApiPath(name = "skillId", description = "目標技能 UUID", format = "uuid") UUID skillId) {
-        projectSkillService.unbindPersonalProjectSkill(projectId, skillId);
+        projectSkillCurrentUserService.unbindPersonalProjectSkill(projectId, skillId);
         return ResponseType.Success("個人專案技能解除綁定成功");
     }
 }

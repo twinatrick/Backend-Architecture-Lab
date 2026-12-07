@@ -33,25 +33,28 @@ public interface IProjectCommandService {
     void deleteProject(ProjectVo projectVo);
 
     /**
-     * 新增個人專案（自動綁定當前使用者）
+     * 新增個人專案（自動綁定指定使用者）
      *
+     * @param userId 使用者 ID
      * @param request 個人專案請求
      * @return 新增的專案 VO
      */
-    ProjectVo addPersonalProject(PersonalProjectRequest request);
+    ProjectVo addPersonalProject(UUID userId, PersonalProjectRequest request);
 
     /**
      * 修改個人專案（僅限擁有者）
      *
+     * @param userId 使用者 ID
      * @param projectId 專案 ID
      * @param request 個人專案請求
      */
-    void updatePersonalProject(UUID projectId, PersonalProjectRequest request);
+    void updatePersonalProject(UUID userId, UUID projectId, PersonalProjectRequest request);
 
     /**
      * 刪除個人專案（僅限擁有者）
      *
+     * @param userId 使用者 ID
      * @param projectId 專案 ID
      */
-    void deletePersonalProject(UUID projectId);
+    void deletePersonalProject(UUID userId, UUID projectId);
 }

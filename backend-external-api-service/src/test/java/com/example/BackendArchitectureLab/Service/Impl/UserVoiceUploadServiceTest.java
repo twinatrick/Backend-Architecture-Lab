@@ -6,11 +6,14 @@ import com.example.BackendArchitectureLab.Entity.UserVoiceUpload;
 import com.example.BackendArchitectureLab.Entity.VoiceTranslation;
 import com.example.BackendArchitectureLab.Mapper.UserVoiceUploadMapper;
 import com.example.BackendArchitectureLab.Mapper.VoiceTranslationMapper;
+import com.example.BackendArchitectureLab.Service.IVoiceDiaryService;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
+import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Query.VoiceUploadSearchQuery;
 import com.example.BackendArchitectureLab.Vo.UserVoiceUploadVo;
+import com.example.BackendArchitectureLab.Vo.VoiceDiaryVo;
 import com.example.BackendArchitectureLab.Vo.VoiceTranslationVo;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -294,5 +297,69 @@ class UserVoiceUploadServiceTest {
         assertNotNull(result);
         assertEquals(1, result.size());
         assertEquals("ja", result.get(0).getTargetLanguage());
+    }
+
+    @Test
+    @DisplayName("UserVoiceUploadCurrentUserService 與 VoiceDiaryCurrentUserService 應驗證當前使用者與 BOLA")
+    void currentUserWrapperServicesShouldVerifyCurrentUserAndBola() {
+        SecurityUtil securityUtil = mock(SecurityUtil.class);
+        UUID currentUserId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+        UUID uploadId = UUID.randomUUID();
+        when(securityUtil.requireCurrentUserId()).thenReturn(currentUserId);
+
+        UserVoiceUploadCurrentUserService currentUploadService =
+                new UserVoiceUploadCurrentUserService(securityUtil, uploadService);
+
+        UserVoiceUploadVo saveVo = UserVoiceUploadVo.builder()
+                .audioUrl("https://example.com/a.mp3")
+                .fileName("a.mp3")
+                .fileSize(1024L)
+                .duration(10)
+                .build();
+
+        UserVoiceUpload savedEntity = new UserVoiceUpload();
+        savedEntity.setId(uploadId);
+        savedEntity.setUserId(currentUserId.toString());
+        savedEntity.setAudioUrl("https://example.com/a.mp3");
+        when(userVoiceUploadDataAccess.save(any(UserVoiceUpload.class))).thenReturn(savedEntity);
+        when(userVoiceUploadDataAccess.findById(uploadId)).thenReturn(Optional.of(savedEntity));
+        when(userVoiceUploadDataAccess.searchByUserId(eq(currentUserId.toString()), any(VoiceUploadSearchQuery.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(savedEntity)));
+
+        assertNotNull(currentUploadService.createCurrentUserUpload(saveVo));
+        assertEquals(1, currentUploadService.searchCurrentUserUploads(new VoiceUploadSearchQuery()).getTotalElements());
+        assertNotNull(currentUploadService.getCurrentUserUploadById(uploadId));
+        assertNotNull(currentUploadService.getCurrentUserTranslationsByUploadId(uploadId));
+
+        VoiceTranslationVo transVo = new VoiceTranslationVo();
+        transVo.setTargetLanguage("en");
+        transVo.setTranslatedText("Hi");
+        transVo.setTranslationEngine("gpt");
+        VoiceTranslation savedTrans = new VoiceTranslation();
+        savedTrans.setId(UUID.randomUUID());
+        savedTrans.setVoiceUpload(savedEntity);
+        when(voiceTranslationDataAccess.save(any(VoiceTranslation.class))).thenReturn(savedTrans);
+        assertNotNull(currentUploadService.createCurrentUserTranslation(uploadId, transVo));
+
+        // BOLA forbidden
+        savedEntity.setUserId(otherUserId.toString());
+        assertThrows(IllegalStateException.class, () -> currentUploadService.getCurrentUserUploadById(uploadId));
+        assertThrows(IllegalStateException.class,
+                () -> currentUploadService.createCurrentUserTranslation(uploadId, transVo));
+        assertThrows(IllegalStateException.class,
+                () -> currentUploadService.getCurrentUserTranslationsByUploadId(uploadId));
+
+        // VoiceDiaryCurrentUserService
+        IVoiceDiaryService diaryService = mock(IVoiceDiaryService.class);
+        VoiceDiaryCurrentUserService currentDiaryService = new VoiceDiaryCurrentUserService(securityUtil, diaryService);
+        when(diaryService.findByUserId(currentUserId.toString()))
+                .thenReturn(List.of(new VoiceDiaryVo()));
+
+        assertEquals(1, currentDiaryService.findCurrentUserDiaries(null).size());
+        assertEquals(1, currentDiaryService.findCurrentUserDiaries("  ").size());
+        assertEquals(1, currentDiaryService.findCurrentUserDiaries(currentUserId.toString()).size());
+        assertThrows(IllegalStateException.class,
+                () -> currentDiaryService.findCurrentUserDiaries(otherUserId.toString()));
     }
 }

@@ -9,6 +9,7 @@ import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Dto.Query.ProjectSearchQuery;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Service.IProjectCommandService;
+import com.example.BackendArchitectureLab.Service.IProjectCurrentUserService;
 import com.example.BackendArchitectureLab.Service.IProjectQueryService;
 import com.example.BackendArchitectureLab.Service.IProjectSkillService;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
@@ -39,6 +40,7 @@ public class ProjectController {
     private final IProjectCommandService projectCommandService;
     private final IProjectQueryService projectQueryService;
     private final IProjectSkillService projectSkillService;
+    private final IProjectCurrentUserService projectCurrentUserService;
 
     @PostMapping
     @RequirePermission("Edit")
@@ -118,7 +120,7 @@ public class ProjectController {
     @RequirePermission("View")
     @ApiOperationOk(summary = "取得當前使用者專案", description = "回傳當前使用者所屬的所有專案")
     public ResponseType<List<ProjectVo>> getCurrentUserProjects() {
-        List<ProjectVo> projects = projectQueryService.getCurrentUserProjects();
+        List<ProjectVo> projects = projectCurrentUserService.getCurrentUserProjects();
         return ResponseType.Success(projects, "當前使用者專案查詢成功");
     }
 
@@ -127,7 +129,7 @@ public class ProjectController {
     @ApiOperationOk(summary = "分頁搜尋當前使用者專案", description = "搜尋當前使用者的專案並回傳分頁結果，支援多種查詢條件與排序")
     public ResponseType<PageResult<ProjectVo>> searchCurrentUserProjects(
             @ApiBody(description = "分頁搜尋條件") ProjectSearchQuery query) {
-        PageResult<ProjectVo> result = projectQueryService.searchCurrentUserProjects(query);
+        PageResult<ProjectVo> result = projectCurrentUserService.searchCurrentUserProjects(query);
         return ResponseType.Success(result, "當前使用者專案查詢成功");
     }
 }

@@ -8,7 +8,6 @@ import com.example.BackendArchitectureLab.Entity.UserProject;
 import com.example.BackendArchitectureLab.Mapper.ProjectMapper;
 import com.example.BackendArchitectureLab.Service.IProjectCommandService;
 import com.example.BackendArchitectureLab.Service.IProjectUserBindingService;
-import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Dto.Request.PersonalProjectRequest;
 import com.example.BackendArchitectureLab.Vo.ProjectVo;
@@ -31,7 +30,6 @@ public class ProjectCommandService implements IProjectCommandService {
     private final IProjectDataAccess projectDataAccess;
     private final IProjectSkillDataAccess projectSkillDataAccess;
     private final IUserProjectDataAccess userProjectDataAccess;
-    private final SecurityUtil securityUtil;
     private final ProjectMapper projectMapper;
     private final IProjectUserBindingService projectUserBindingService;
     private final TransactionExecutor transactionExecutor;
@@ -140,7 +138,7 @@ public class ProjectCommandService implements IProjectCommandService {
 
     @Transactional
     @Override
-    public ProjectVo addPersonalProject(PersonalProjectRequest request) {
+    public ProjectVo addPersonalProject(UUID userId, PersonalProjectRequest request) {
         // 驗證輸入
         if (request.getName() == null || request.getName().trim().isEmpty()) {
             throw new IllegalArgumentException("Name must not be null");
@@ -158,13 +156,12 @@ public class ProjectCommandService implements IProjectCommandService {
         Project savedProject = projectDataAccess.save(project);
 
         // 自動綁定當前使用者
-        UUID currentUserId = securityUtil.requireCurrentUserId();
         UserProject userProject = new UserProject();
-        userProject.setUserId(currentUserId);
+        userProject.setUserId(userId);
         userProject.setProject(savedProject);
         userProjectDataAccess.save(userProject);
 
-        projectUserBindingService.evictUserProjectsCache(currentUserId);
+        projectUserBindingService.evictUserProjectsCache(userId);
 
         return projectMapper.toVo(savedProject);
     }
@@ -175,7 +172,7 @@ public class ProjectCommandService implements IProjectCommandService {
             @CacheEvict(value = "projectSkills", key = "#projectId"),
             @CacheEvict(value = "projectMemberSkills", key = "#projectId")
     })
-    public void updatePersonalProject(UUID projectId, PersonalProjectRequest request) {
+    public void updatePersonalProject(UUID userId, UUID projectId, PersonalProjectRequest request) {
         // 驗證輸入
         if (projectId == null) {
             throw new IllegalArgumentException("Project ID must not be null");
@@ -189,12 +186,11 @@ public class ProjectCommandService implements IProjectCommandService {
                 .orElseThrow(() -> new IllegalArgumentException("Project not found"));
 
         // 驗證是否為擁有者
-        if (!userProjectDataAccess.existsByUserIdAndProjectId(securityUtil.requireCurrentUserId(), projectId)) {
+        if (!userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)) {
             throw new IllegalArgumentException("You are not the owner of this project");
         }
 
-        UUID currentUserId = securityUtil.requireCurrentUserId();
-        if (!canEditContent(project.getCreatedBy(), currentUserId)) {
+        if (!canEditContent(project.getCreatedBy(), userId)) {
             throw new IllegalArgumentException("Project assigned by admin is read-only");
         }
 
@@ -203,7 +199,7 @@ public class ProjectCommandService implements IProjectCommandService {
         project.setDescription(request.getDescription());
         projectDataAccess.save(project);
 
-        projectUserBindingService.evictUserProjectsCache(currentUserId);
+        projectUserBindingService.evictUserProjectsCache(userId);
     }
 
     @Transactional
@@ -212,7 +208,7 @@ public class ProjectCommandService implements IProjectCommandService {
             @CacheEvict(value = "projectSkills", key = "#projectId"),
             @CacheEvict(value = "projectMemberSkills", key = "#projectId")
     })
-    public void deletePersonalProject(UUID projectId) {
+    public void deletePersonalProject(UUID userId, UUID projectId) {
         // 驗證輸入
         if (projectId == null) {
             throw new IllegalArgumentException("Project ID must not be null");
@@ -223,19 +219,18 @@ public class ProjectCommandService implements IProjectCommandService {
                 .orElseThrow(() -> new IllegalArgumentException("Project not found"));
 
         // 驗證是否為擁有者
-        if (!userProjectDataAccess.existsByUserIdAndProjectId(securityUtil.requireCurrentUserId(), projectId)) {
+        if (!userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)) {
             throw new IllegalArgumentException("You are not the owner of this project");
         }
 
-        if (!canEditContent(project.getCreatedBy(), securityUtil.requireCurrentUserId())) {
+        if (!canEditContent(project.getCreatedBy(), userId)) {
             throw new IllegalArgumentException("Project assigned by admin is read-only");
         }
 
         // 刪除當前使用者與專案的綁定
-        UUID currentUserId = securityUtil.requireCurrentUserId();
-        userProjectDataAccess.deleteByUserIdAndProjectId(currentUserId, projectId);
+        userProjectDataAccess.deleteByUserIdAndProjectId(userId, projectId);
 
-        projectUserBindingService.evictUserProjectsCache(currentUserId);
+        projectUserBindingService.evictUserProjectsCache(userId);
 
         // 檢查是否還有其他使用者綁定此專案
         boolean hasOtherBindings = userProjectDataAccess.existsByProjectId(projectId);

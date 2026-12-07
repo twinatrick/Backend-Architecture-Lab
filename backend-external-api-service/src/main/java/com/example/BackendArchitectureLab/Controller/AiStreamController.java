@@ -4,8 +4,7 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiBody;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationAuth;
 import com.example.BackendArchitectureLab.Dto.Request.ChatRequest;
-import com.example.BackendArchitectureLab.Service.IChatService;
-import com.example.BackendArchitectureLab.Util.SecurityUtil;
+import com.example.BackendArchitectureLab.Service.IChatCurrentUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -22,17 +21,12 @@ import reactor.core.publisher.Flux;
 @RequiredArgsConstructor
 public class AiStreamController {
 
-    private final IChatService chatService;
-    private final SecurityUtil securityUtil;
+    private final IChatCurrentUserService chatCurrentUserService;
 
     @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @ApiOperationAuth(summary = "AI 對話串流生成", description = "透過 Server-Sent Events (SSE) 逐字串流推播 AI 生成回應，支援非阻塞背壓與客戶端取消信號傳播。")
     public Flux<ServerSentEvent<String>> streamChat(@ApiBody(description = "AI 聊天串流請求內容") ChatRequest request) {
-        securityUtil.requireCurrentUserId();
-        if (request == null || request.getMessages() == null) {
-            return Flux.empty();
-        }
-        return chatService.streamChat(request.getMessages(), request.getTemperature())
+        return chatCurrentUserService.streamChatForCurrentUser(request)
                 .map(chunk -> ServerSentEvent.<String>builder()
                         .data(chunk)
                         .build())
