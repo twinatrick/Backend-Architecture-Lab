@@ -2,14 +2,13 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 import yaml
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SERVICES = (
@@ -183,8 +182,10 @@ class PortainerDeploymentTest(unittest.TestCase):
         job = configuration["docker-images-build"]
         self.assertEqual(job["resource_group"], "backend-image-build")
         self.assertEqual(job["after_script"], [
+            "DAEMON_LOCK_MODE=cleanup . scripts/ci/acquire_daemon_lock.sh",
             "docker buildx prune --builder default --all --force"])
-        result = subprocess.run(["bash", "-eu", "-c", "\n".join(job["after_script"])],
+        # 主機互斥由 test_daemon_guard 驗證；此處只以替身執行既有快取清理命令。
+        result = subprocess.run(["bash", "-eu", "-c", "\n".join(job["after_script"][1:])],
             env=self.environment, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.directory / "calls.txt").read_text().splitlines(), ["docker READ"])
