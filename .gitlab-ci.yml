@@ -41,10 +41,11 @@ portainer-deploy-contract-test:
   stage: test
   image: python:3.12-alpine
   before_script:
-    - apk add --no-cache bash jq
+    - apk add --no-cache bash jq util-linux
     - pip install --no-cache-dir PyYAML==6.0.2
   script:
     - python scripts/test_portainer_ci.py
+    - python scripts/test_daemon_guard.py
 
 # ============================================
 # Job 1：共通 Java 單元測試 + JaCoCo 覆蓋率門檻 + 條件式 Sonar
@@ -108,6 +109,12 @@ testcontainers-integration:
     TESTCONTAINERS_RYUK_DISABLED: "true"
     MAVEN_OPTS: "-Dmaven.repo.local=/root/.m2 -Xms512m -Xmx2048m -XX:+UseG1GC"
   allow_failure: false
+  before_script:
+    - |
+      if [ "${RUN_JAVA_INTEGRATION:-true}" != "false" ]; then
+        command -v flock >/dev/null || (apt-get update && apt-get install -y --no-install-recommends util-linux)
+        DAEMON_LOCK_MODE=integration . scripts/ci/acquire_daemon_lock.sh
+      fi
   script:
     - bash scripts/ci/verify_java_integration.sh
   artifacts:
@@ -143,6 +150,9 @@ docker-images-build:
       when: manual
     - when: manual
       allow_failure: true
+  before_script:
+    - apk add --no-cache util-linux
+    - DAEMON_LOCK_MODE=build . scripts/ci/acquire_daemon_lock.sh
   script:
     - test -n "${IMPACT_HEAD_SHA:-}" && test "${IMPACT_HEAD_SHA}" = "${CI_COMMIT_SHA}" || { echo "影響判定 SHA 與建置 SHA 不一致，拒絕建置映像"; exit 1; }
     - echo "===> Building all microservice Docker images with --no-cache (Gateway + 5 microservices)..."
@@ -154,6 +164,8 @@ docker-images-build:
       done
     - docker images | grep backend-architecture-lab-
   after_script:
+    # after_script 使用另一個 shell，必須重新取得同一把主機鎖。
+    - DAEMON_LOCK_MODE=cleanup . scripts/ci/acquire_daemon_lock.sh
     # --no-cache 不會自動刪除新快取；成功、失敗或取消後皆嘗試清理。
     # 僅清理 default builder 未使用的快取，不刪服務映像、容器或資料卷。
     - docker buildx prune --builder default --all --force
@@ -179,7 +191,8 @@ deploy-cluster:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $PORTAINER_DEPLOY_ENABLED == "true"'
     - when: never
   before_script:
-    - apk add --no-cache curl jq git
+    - apk add --no-cache curl jq git util-linux
+    - DAEMON_LOCK_MODE=deploy . scripts/ci/acquire_daemon_lock.sh
     - test -n "${IMPACT_HEAD_SHA:-}" && test "${IMPACT_HEAD_SHA}" = "${CI_COMMIT_SHA}" || { echo "影響判定 SHA 與部署 SHA 不一致，拒絕部署"; exit 1; }
   script:
     - |
