@@ -102,7 +102,7 @@ spring:
         - id: external-api-stream
           uri: lb://external-api-service
           predicates:
-            - Path=/api/ai/stream/**,/api/external/config/stream/**,/api/external/config/stream,/api/external/discord/sessions/stream/**,/api/external/discord/sessions/stream,/api/external/discord/subscriptions/stream/**,/api/external/discord/subscriptions/stream
+            - Path=/api/ai/stream/**,/api/external/config/stream/**,/api/external/config/stream,/api/external/discord/sessions/stream/**,/api/external/discord/sessions/stream,/api/external/discord/subscriptions/stream/**,/api/external/discord/subscriptions/stream,/api/catalog-checks/stream/**,/api/catalog-checks/stream
           filters:
             - StripPrefix=1
             - AddResponseHeader=X-Accel-Buffering, no
@@ -113,7 +113,7 @@ spring:
         - id: external-api-service
           uri: lb://external-api-service
           predicates:
-            - Path=/api/stt/**,/api/ai/**,/api/external/**,/api/meals,/api/meals/**
+            - Path=/api/stt/**,/api/ai/**,/api/external/**,/api/meals,/api/meals/**,/api/catalog-checks,/api/catalog-checks/**
           filters:
             - StripPrefix=1
             - name: CircuitBreaker
