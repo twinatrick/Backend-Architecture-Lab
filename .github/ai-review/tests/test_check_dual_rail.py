@@ -70,7 +70,8 @@ def test_unimplemented_stub_allowed_for_whitelisted_adapters():
         "}\n"
     )
     findings = check_java.check_java_file(
-        "backend-competency-service/src/main/java/com/example/ExternalSyncServiceImpl.java",
+        "backend-competency-service/src/main/java/com/example/"
+        "BackendArchitectureLab/Service/Impl/ExternalSyncServiceImpl.java",
         content,
     )
     rules = [item["rule"] for item in findings]

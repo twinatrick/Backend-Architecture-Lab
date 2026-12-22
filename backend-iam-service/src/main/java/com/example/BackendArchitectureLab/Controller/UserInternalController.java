@@ -1,7 +1,7 @@
 package com.example.BackendArchitectureLab.Controller;
 
 import com.example.BackendArchitectureLab.Vo.UserVo;
-import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.IUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -29,7 +29,7 @@ public class UserInternalController {
         try {
             userService.getUserById(id.toString());
             return true;
-        } catch (AppException e) {
+        } catch (ResourceNotFoundException e) {
             return false;
         }
     }
@@ -39,7 +39,7 @@ public class UserInternalController {
         try {
             userService.getOnlyUserByEmail(email);
             return true;
-        } catch (IllegalArgumentException e) {
+        } catch (ResourceNotFoundException e) {
             return false;
         }
     }

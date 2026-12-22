@@ -12,6 +12,8 @@ public interface IUserProjectDataAccess {
 
     UserProject save(UserProject userProject);
 
+    List<UserProject> saveAll(List<UserProject> userProjects);
+
     void deleteByProjectId(UUID projectId);
     
     void deleteByUserIdAndProjectId(UUID userId, UUID projectId);

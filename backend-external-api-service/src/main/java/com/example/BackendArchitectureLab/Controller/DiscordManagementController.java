@@ -63,10 +63,12 @@ public class DiscordManagementController {
 
     @GetMapping("/sessions/{id}/messages")
     @RequirePermission("View")
-    @ApiOperationOk(summary = "取得 Discord 會話歷史訊息", description = "依會話 ID 按需調閱 1:N 歷史訊息。")
-    public ResponseType<List<DiscordGfMessageVo>> getSessionMessages(
-            @ApiPath(name = "id", description = "Discord 會話 UUID", format = "uuid") UUID id) {
-        return new ResponseType<>(discordManagementService.getSessionMessages(id));
+    @ApiOperationOk(summary = "分頁取得 Discord 會話歷史訊息", description = "依會話 ID 有界分頁調閱 1:N 歷史訊息（單頁上限 100 筆）。")
+    public ResponseType<PageResult<DiscordGfMessageVo>> getSessionMessages(
+            @ApiPath(name = "id", description = "Discord 會話 UUID", format = "uuid") UUID id,
+            @ApiQuery(name = "page", required = false, defaultValue = "0", description = "分頁頁碼（0 起始）", example = "0") int page,
+            @ApiQuery(name = "size", required = false, defaultValue = "50", description = "單頁筆數（1..100）", example = "50") int size) {
+        return new ResponseType<>(discordManagementService.getSessionMessages(id, page, size));
     }
 
     @PatchMapping("/sessions/{id}/toggle")

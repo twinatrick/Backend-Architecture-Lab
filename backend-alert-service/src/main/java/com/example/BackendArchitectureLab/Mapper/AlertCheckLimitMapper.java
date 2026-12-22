@@ -7,6 +7,4 @@ import org.mapstruct.Mapper;
 @Mapper(componentModel = "spring")
 public interface AlertCheckLimitMapper {
     AlertCheckLimitVo toVo(AlertCheckLimit alertCheckLimit);
-
-    AlertCheckLimit toEntity(AlertCheckLimitVo alertCheckLimitVo);
 }

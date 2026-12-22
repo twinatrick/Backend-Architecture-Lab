@@ -1,10 +1,14 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Dto.Query.UserSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.IRoleService;
 import com.example.BackendArchitectureLab.Service.IUserService;
+import com.example.BackendArchitectureLab.Util.UuidParseUtil;
 import com.example.BackendArchitectureLab.Util.IamLocalCacheManager;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
 import com.example.BackendArchitectureLab.DataAccess.IRoleDataAccess;
@@ -73,26 +77,39 @@ public class UserService implements IUserService {
         @CachePut(value = "users", key = "#result.email")
     })
     @Override
-    public UserVo createUser(UserVo userVo) {
-        User user = userMapper.toEntity(userVo);
+    public UserVo createUser(CreateUserRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("User request must not be null");
+        }
+        if (request.getEmail() == null || request.getEmail().isBlank()) {
+            throw new IllegalArgumentException("Email must not be blank");
+        }
+        if (request.getPassword() == null || request.getPassword().isBlank()) {
+            throw new IllegalArgumentException("Password must not be blank");
+        }
+        User user = new User();
+        user.setEmail(request.getEmail());
+        user.setPassword(request.getPassword());
+        user.setName(request.getName());
+        user.setPhone(request.getPhone());
+        user.setDisabled(Boolean.TRUE.equals(request.getDisabled()));
         encodePasswordIfNecessary(user);
         userDataAccess.save(user);
-        if (userVo.getRoles() != null && !userVo.getRoles().isEmpty()) {
-            roleService.userBindRole(user.getId().toString(), userVo.getRoles());
+
+        List<String> roleIds = request.getRoles() == null ? null : request.getRoles().stream()
+                .filter(Objects::nonNull)
+                .map(UUID::toString)
+                .toList();
+        if (roleIds != null && !roleIds.isEmpty()) {
+            roleService.userBindRole(user.getId().toString(), roleIds);
         }
         UserVo result = userMapper.toVo(user);
-        if (userVo.getRoles() != null) {
-            result.setRoles(userVo.getRoles());
+        if (roleIds != null) {
+            result.setRoles(roleIds);
         }
         return result;
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public List<UserVo> getUser() {
-        List<User> users = enrichUsersWithRoles(userDataAccess.findAll());
-        return users.stream().map(userMapper::toVo).toList();
-    }
     @Override
     @Transactional(readOnly = true)
     public List<UserVo> getUserByEmail(String email) {
@@ -108,7 +125,7 @@ public class UserService implements IUserService {
         return transactionExecutor.executeReadOnly(() -> {
             User user = userDataAccess.findByEmailWithRoles(email)
                     .or(() -> userDataAccess.findByEmail(email))
-                    .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("User not found"));
             return userMapper.toVo(user);
         });
     }
@@ -118,7 +135,7 @@ public class UserService implements IUserService {
     public UserVo getUserWithFullPermissionsByEmail(String email) {
         return transactionExecutor.executeReadOnly(() -> {
             User user = userDataAccess.findByEmailWithRoles(email).orElseThrow(
-                    () -> new IllegalArgumentException("User not found")
+                    () -> new ResourceNotFoundException("User not found")
             );
             if (roleDataAccess != null && user.getRoles() != null && !user.getRoles().isEmpty()) {
                 List<UUID> roleIds = user.getRoles().stream()
@@ -182,70 +199,40 @@ public class UserService implements IUserService {
         );
     }
 
-    @Caching(put = {
-        @CachePut(value = "users", key = "#result.id"),
-        @CachePut(value = "users", key = "#result.email")
-    })
-    @Override
-    @Transactional
-    public UserVo saveUser(UserVo userVo) {
-        User user = userMapper.toEntity(userVo);
-        encodePasswordIfNecessary(user);
-        userDataAccess.save(user);
-        if (userVo.getRoles() != null && !userVo.getRoles().isEmpty()) {
-            roleService.userBindRole(user.getId().toString(), userVo.getRoles());
-        }
-        UserVo result = userMapper.toVo(user);
-        if (userVo.getRoles() != null) {
-            result.setRoles(userVo.getRoles());
-        }
-        return result;
-    }
-
     @Caching(evict = {
         @CacheEvict(value = "users", allEntries = true),
+        @CacheEvict(value = "roles", key = "'byuser:' + #id", condition = "#id != null"),
         @CacheEvict(value = "userPermissionsVo", allEntries = true),
         @CacheEvict(value = "userInfo", allEntries = true)
     })
     @Override
     @Transactional
-    public void saveUserWithRole(UserVo userVo) {
-        if (userVo.getRoles() == null) {
+    public void updateUser(UUID id, UpdateUserRequest request) {
+        if (id == null) {
+            throw new IllegalArgumentException("User ID must not be null");
+        }
+        if (request == null || request.getRoles() == null) {
             throw new IllegalArgumentException("Role list is required");
         }
-        if (userVo.getId() == null || userVo.getId().isEmpty()) {
-            User user = new User();
-            user.setEmail(userVo.getEmail());
-            user.setPassword(userVo.getPassword());
-            user.setName(userVo.getName());
-            user.setPhone(userVo.getPhone());
+        User user = userDataAccess.findById(id).orElseThrow(
+                () -> new ResourceNotFoundException("User not found")
+        );
+        user.setName(request.getName());
+        user.setPhone(request.getPhone());
+        if (request.getDisabled() != null) {
+            user.setDisabled(request.getDisabled());
+        }
+        if (request.getPassword() != null && !request.getPassword().isBlank()) {
+            user.setPassword(request.getPassword());
             encodePasswordIfNecessary(user);
-            user.setDisabled(userVo.isDisabled());
-            userDataAccess.save(user);
-            roleService.userBindRole(user.getId().toString(), userVo.getRoles());
-            return;
         }
-        User u = null;
-        UUID uuid = mapUuid(userVo.getId());
-        if (uuid != null) {
-            u = userDataAccess.findById(uuid).orElse(null);
-        }
-        if (u == null && userVo.getEmail() != null) {
-            u = userDataAccess.findByEmail(userVo.getEmail()).orElse(null);
-        }
-        if (u == null) {
-            throw new IllegalArgumentException("User not found");
-        }
-        u.setName(userVo.getName());
-        u.setPhone(userVo.getPhone());
-        u.setDisabled(userVo.isDisabled());
-        if (userVo.getPassword() != null && !userVo.getPassword().isBlank()) {
-            u.setPassword(userVo.getPassword());
-            encodePasswordIfNecessary(u);
-        }
-        userDataAccess.save(u);
-        roleService.userBindRole(u.getId().toString(), userVo.getRoles());
-        evictUserLocalCaches(u.getEmail());
+        userDataAccess.save(user);
+        List<String> roleIds = request.getRoles().stream()
+                .filter(Objects::nonNull)
+                .map(UUID::toString)
+                .toList();
+        roleService.userBindRole(user.getId().toString(), roleIds);
+        evictUserLocalCaches(user.getEmail());
     }
 
     @Caching(evict = {
@@ -296,7 +283,7 @@ public class UserService implements IUserService {
         }
 
         User user = userDataAccess.findById(userId).orElseThrow(
-                () -> new IllegalArgumentException("User not found")
+                () -> new ResourceNotFoundException("User not found")
         );
 
         roleService.userBindRole(userId.toString(), roleIds);
@@ -304,14 +291,7 @@ public class UserService implements IUserService {
     }
 
     private UUID mapUuid(String id) {
-        if (id == null || id.isBlank()) {
-            return null;
-        }
-        try {
-            return UUID.fromString(id);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        return UuidParseUtil.tryParseNonBlank(id);
     }
 
     private void encodePasswordIfNecessary(User user) {

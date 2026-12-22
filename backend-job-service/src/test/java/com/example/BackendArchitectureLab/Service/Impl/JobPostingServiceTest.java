@@ -1,9 +1,12 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.UpdateJobPostingRequest;
+
 import com.example.BackendArchitectureLab.Crawler.Impl.CompositeJobCrawler;
 import com.example.BackendArchitectureLab.DataAccess.ICompanyDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IJobPostingDataAccess;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Vo.AiJobPostingVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Request.CreateJobPostingRequest;
@@ -20,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -170,7 +174,7 @@ class JobPostingServiceTest {
 
         when(companyDataAccess.findById(any(UUID.class))).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class, () -> jobPostingService.createJobPosting(request));
+        assertThrows(ResourceNotFoundException.class, () -> jobPostingService.createJobPosting(request));
     }
 
     @Test
@@ -245,15 +249,14 @@ class JobPostingServiceTest {
     @Test
     @DisplayName("Should update job posting successfully")
     void testUpdateJobPosting() {
-        JobPostingVo updateVo = new JobPostingVo();
-        updateVo.setId(jobPostingId.toString());
+        UpdateJobPostingRequest updateVo = new UpdateJobPostingRequest();
         updateVo.setTitle("Senior Software Engineer");
         updateVo.setSalaryRange("100k-150k");
 
         when(jobPostingDataAccess.findById(jobPostingId)).thenReturn(Optional.of(testJobPosting));
         when(jobPostingDataAccess.save(any(JobPosting.class))).thenReturn(testJobPosting);
 
-        JobPostingVo result = jobPostingService.updateJobPosting(updateVo);
+        JobPostingVo result = jobPostingService.updateJobPosting(jobPostingId.toString(), updateVo);
 
         assertNotNull(result);
         verify(jobPostingDataAccess).findById(jobPostingId);
@@ -268,60 +271,76 @@ class JobPostingServiceTest {
         newCompany.setId(newCompanyId);
         newCompany.setName("New Company");
 
-        JobPostingVo updateVo = new JobPostingVo();
-        updateVo.setId(jobPostingId.toString());
-        updateVo.setCompanyId(newCompanyId.toString());
+        UpdateJobPostingRequest updateVo = new UpdateJobPostingRequest();
+        updateVo.setCompanyId(newCompanyId);
 
         when(jobPostingDataAccess.findById(jobPostingId)).thenReturn(Optional.of(testJobPosting));
         when(companyDataAccess.findById(newCompanyId)).thenReturn(Optional.of(newCompany));
         when(jobPostingDataAccess.save(any(JobPosting.class))).thenReturn(testJobPosting);
 
-        JobPostingVo result = jobPostingService.updateJobPosting(updateVo);
+        JobPostingVo result = jobPostingService.updateJobPosting(jobPostingId.toString(), updateVo);
 
         assertNotNull(result);
         verify(companyDataAccess).findById(newCompanyId);
+        verify(cacheExecutor).evict("jobPostings", "bycompany:" + companyId);
     }
 
     @Test
     @DisplayName("Should throw exception when update id is null")
     void testUpdateJobPosting_NullId() {
-        JobPostingVo updateVo = new JobPostingVo();
+        UpdateJobPostingRequest updateVo = new UpdateJobPostingRequest();
 
-        assertThrows(IllegalArgumentException.class, () -> jobPostingService.updateJobPosting(updateVo));
+        assertThrows(IllegalArgumentException.class, () -> jobPostingService.updateJobPosting(null, updateVo));
+    }
+
+    @Test
+    @DisplayName("職缺更新省略欄位維持原值，空字串可清空描述")
+    void updatePreservesOmittedFieldsAndAllowsEmptyDescription() {
+        testJobPosting.setDescription("原有描述");
+        String title = testJobPosting.getTitle();
+        when(jobPostingDataAccess.findById(jobPostingId)).thenReturn(Optional.of(testJobPosting));
+        when(jobPostingDataAccess.save(any(JobPosting.class))).thenReturn(testJobPosting);
+        jobPostingService.updateJobPosting(jobPostingId.toString(), new UpdateJobPostingRequest());
+        assertEquals(title, testJobPosting.getTitle());
+        assertEquals("原有描述", testJobPosting.getDescription());
+        UpdateJobPostingRequest request = new UpdateJobPostingRequest();
+        request.setDescription("");
+        jobPostingService.updateJobPosting(jobPostingId.toString(), request);
+        assertEquals("", testJobPosting.getDescription());
+        assertEquals(title, testJobPosting.getTitle());
+        assertEquals(companyId, testJobPosting.getCompany().getId());
+        verify(companyDataAccess, never()).findById(any());
     }
 
     @Test
     @DisplayName("Should throw exception when update id is blank")
     void testUpdateJobPosting_BlankId() {
-        JobPostingVo updateVo = new JobPostingVo();
-        updateVo.setId("  ");
+        UpdateJobPostingRequest updateVo = new UpdateJobPostingRequest();
 
-        assertThrows(IllegalArgumentException.class, () -> jobPostingService.updateJobPosting(updateVo));
+        assertThrows(IllegalArgumentException.class, () -> jobPostingService.updateJobPosting("  ", updateVo));
     }
 
     @Test
     @DisplayName("Should throw exception when job posting not found for update")
     void testUpdateJobPosting_NotFound() {
-        JobPostingVo updateVo = new JobPostingVo();
-        updateVo.setId(jobPostingId.toString());
+        UpdateJobPostingRequest updateVo = new UpdateJobPostingRequest();
 
         when(jobPostingDataAccess.findById(jobPostingId)).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class, () -> jobPostingService.updateJobPosting(updateVo));
+        assertThrows(ResourceNotFoundException.class, () -> jobPostingService.updateJobPosting(jobPostingId.toString(), updateVo));
     }
 
     @Test
     @DisplayName("Should throw exception when company not found for update")
     void testUpdateJobPosting_CompanyNotFound() {
         UUID newCompanyId = UUID.randomUUID();
-        JobPostingVo updateVo = new JobPostingVo();
-        updateVo.setId(jobPostingId.toString());
-        updateVo.setCompanyId(newCompanyId.toString());
+        UpdateJobPostingRequest updateVo = new UpdateJobPostingRequest();
+        updateVo.setCompanyId(newCompanyId);
 
         when(jobPostingDataAccess.findById(jobPostingId)).thenReturn(Optional.of(testJobPosting));
         when(companyDataAccess.findById(newCompanyId)).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class, () -> jobPostingService.updateJobPosting(updateVo));
+        assertThrows(ResourceNotFoundException.class, () -> jobPostingService.updateJobPosting(jobPostingId.toString(), updateVo));
     }
 
     @Test
@@ -346,7 +365,7 @@ class JobPostingServiceTest {
     void testDeleteJobPosting_NotFound() {
         when(jobPostingDataAccess.findById(jobPostingId)).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ResourceNotFoundException.class,
                 () -> jobPostingService.deleteJobPosting(jobPostingId.toString()));
     }
 
@@ -371,9 +390,8 @@ class JobPostingServiceTest {
     @Test
     @DisplayName("Should update job posting with all fields set")
     void testUpdateJobPosting_AllFields() {
-        JobPostingVo updateVo = new JobPostingVo();
-        updateVo.setId(jobPostingId.toString());
-        updateVo.setCompanyId(companyId.toString());
+        UpdateJobPostingRequest updateVo = new UpdateJobPostingRequest();
+        updateVo.setCompanyId(companyId);
         updateVo.setTitle("Senior Software Engineer");
         updateVo.setUrl("https://example.com/new-job");
         updateVo.setDescription("New description");
@@ -387,7 +405,7 @@ class JobPostingServiceTest {
         when(companyDataAccess.findById(companyId)).thenReturn(Optional.of(testCompany));
         when(jobPostingDataAccess.save(any(JobPosting.class))).thenReturn(testJobPosting);
 
-        JobPostingVo result = jobPostingService.updateJobPosting(updateVo);
+        JobPostingVo result = jobPostingService.updateJobPosting(jobPostingId.toString(), updateVo);
 
         assertNotNull(result);
         verify(jobPostingDataAccess).findById(jobPostingId);
@@ -564,7 +582,8 @@ class JobPostingServiceTest {
         company2.setName("Company 2");
         company2.setLastScrapedAt(LocalDate.now().minusDays(2));
 
-        when(companyDataAccess.findAll()).thenReturn(List.of(company1, company2));
+        when(companyDataAccess.findAllPaged(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(company1, company2)));
 
         jobPostingService.scrapeAndAnalyzeAllCompanies();
 
@@ -579,10 +598,61 @@ class JobPostingServiceTest {
         company.setName("Already Scraped");
         company.setLastScrapedAt(LocalDate.now());
 
-        when(companyDataAccess.findAll()).thenReturn(List.of(company));
+        when(companyDataAccess.findAllPaged(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(company)));
 
         jobPostingService.scrapeAndAnalyzeAllCompanies();
 
         verify(companyDataAccess, never()).findById(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("Should deduplicate duplicate analyzed jobs within same scrape batch via title index")
+    void testScrapeAndAnalyzeJobs_DeduplicatesWithinSameBatchViaIndex() {
+        String url = "https://indexed.example/jobs";
+        CompanyWebsite website = new CompanyWebsite(url);
+        website.setCompany(testCompany);
+        testCompany.setWebsites(List.of(website));
+
+        when(companyDataAccess.findById(companyId)).thenReturn(Optional.of(testCompany));
+        when(jobCrawler.crawl(url)).thenReturn("<html>Backend Engineer jobs</html>");
+
+        AiJobPostingVo duplicate1 = AiJobPostingVo.builder()
+                .title("Backend Engineer")
+                .salaryRange("100k-120k")
+                .description("First parsed copy")
+                .build();
+        AiJobPostingVo duplicate2 = AiJobPostingVo.builder()
+                .title("backend engineer")
+                .salaryRange("100k-120k")
+                .description("Updated parsed copy in same batch")
+                .build();
+        when(aiServiceFeignClient.analyzeJobPostings(anyString(), anyString()))
+                .thenReturn(List.of(duplicate1, duplicate2));
+        when(jobPostingDataAccess.findByCompanyId(companyId)).thenReturn(List.of());
+        when(jobPostingDataAccess.save(any(JobPosting.class))).thenAnswer(inv -> {
+            JobPosting entity = inv.getArgument(0);
+            if (entity.getId() == null) {
+                entity.setId(UUID.randomUUID());
+            }
+            return entity;
+        });
+        when(jobPostingMapper.toVo(any(JobPosting.class))).thenAnswer(inv -> {
+            JobPosting entity = inv.getArgument(0);
+            JobPostingVo vo = new JobPostingVo();
+            vo.setId(entity.getId().toString());
+            vo.setTitle(entity.getTitle());
+            vo.setDescription(entity.getDescription());
+            return vo;
+        });
+
+        List<JobPostingVo> result = jobPostingService.scrapeAndAnalyzeJobs(companyId.toString());
+
+        assertEquals(2, result.size());
+        ArgumentCaptor<JobPosting> savedCaptor = ArgumentCaptor.forClass(JobPosting.class);
+        verify(jobPostingDataAccess, times(2)).save(savedCaptor.capture());
+        List<JobPosting> savedEntities = savedCaptor.getAllValues();
+        assertEquals(savedEntities.get(0).getId(), savedEntities.get(1).getId());
+        assertEquals("Updated parsed copy in same batch", savedEntities.get(1).getDescription());
     }
 }

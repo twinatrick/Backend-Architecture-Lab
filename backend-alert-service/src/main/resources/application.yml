@@ -64,6 +64,14 @@ app:
   websocket:
     allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://localhost:8000}
 
+operational:
+  incident:
+    discord-webhook-url: ${OPERATIONAL_DISCORD_WEBHOOK_URL:}
+    console-base-url: ${OPERATIONAL_MANAGEMENT_BASE_URL:http://localhost:8000/api/incidents}
+    reporter-tokens:
+      competency-service: ${OPERATIONAL_REPORTER_TOKEN_COMPETENCY:}
+      external-api-service: ${OPERATIONAL_REPORTER_TOKEN_EXTERNAL_API:}
+
 logging:
   loki:
     url: ${LOKI_URL:http://localhost:3100/loki/api/v1/push}

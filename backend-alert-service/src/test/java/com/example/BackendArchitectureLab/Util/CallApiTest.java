@@ -8,8 +8,14 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CallApiTest {
 
@@ -19,8 +25,9 @@ class CallApiTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        callApi = new CallApi();
-        server = HttpServer.create(new InetSocketAddress(0), 0);
+        callApi = new CallApi(2000, 2000);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Executors.newCachedThreadPool());
         server.start();
         port = server.getAddress().getPort();
     }
@@ -37,26 +44,63 @@ class CallApiTest {
         server.createContext("/api/success", exchange -> {
             byte[] response = "{\"status\":\"ok\"}".getBytes();
             exchange.sendResponseHeaders(200, response.length);
-            OutputStream os = exchange.getResponseBody();
-            os.write(response);
-            os.close();
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(response);
+            }
         });
 
-        String result = callApi.get("http://localhost:" + port + "/api/success");
+        String result = callApi.get("http://127.0.0.1:" + port + "/api/success");
         assertEquals("{\"status\":\"ok\"}", result);
     }
 
     @Test
-    void get_whenErrorResponse_shouldReadErrorStream() throws IOException {
+    void get_whenErrorResponseWithOrWithoutBody_shouldThrowIOExceptionSafely() {
         server.createContext("/api/error", exchange -> {
             byte[] response = "{\"error\":\"not found\"}".getBytes();
             exchange.sendResponseHeaders(404, response.length);
-            OutputStream os = exchange.getResponseBody();
-            os.write(response);
-            os.close();
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(response);
+            }
+        });
+        server.createContext("/api/empty-error", exchange -> {
+            exchange.sendResponseHeaders(502, -1);
+            exchange.close();
         });
 
-        String result = callApi.get("http://localhost:" + port + "/api/error");
-        assertEquals("{\"error\":\"not found\"}", result);
+        IOException ex404 = assertThrows(IOException.class,
+                () -> callApi.get("http://127.0.0.1:" + port + "/api/error"));
+        assertTrue(ex404.getMessage().contains("404"));
+
+        IOException ex502 = assertThrows(IOException.class,
+                () -> callApi.get("http://127.0.0.1:" + port + "/api/empty-error"));
+        assertTrue(ex502.getMessage().contains("502"));
+    }
+
+    @Test
+    void get_whenServerExceedsReadTimeout_shouldFailWithSocketTimeout() {
+        CallApi shortReadTimeoutApi = new CallApi(1000, 120);
+        CountDownLatch releaseLatch = new CountDownLatch(1);
+        server.createContext("/api/slow", exchange -> {
+            try {
+                releaseLatch.await(2, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+
+        try {
+            assertThrows(SocketTimeoutException.class,
+                    () -> shortReadTimeoutApi.get("http://127.0.0.1:" + port + "/api/slow"));
+        } finally {
+            releaseLatch.countDown();
+        }
+    }
+
+    @Test
+    void constructor_whenNonPositiveTimeout_shouldReject() {
+        assertThrows(IllegalArgumentException.class, () -> new CallApi(0, 1000));
+        assertThrows(IllegalArgumentException.class, () -> new CallApi(1000, -1));
     }
 }

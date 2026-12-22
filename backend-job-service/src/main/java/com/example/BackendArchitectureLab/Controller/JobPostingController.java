@@ -1,5 +1,7 @@
 package com.example.BackendArchitectureLab.Controller;
 
+import com.example.BackendArchitectureLab.Dto.Request.UpdateJobPostingRequest;
+
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiBody;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiPath;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiQuery;
@@ -74,9 +76,8 @@ public class JobPostingController {
     @ApiOperationBadRequest(summary = "更新職缺", description = "更新職缺資訊。")
     public ResponseType<JobPostingVo> updateJobPosting(
             @ApiPath(description = "職缺唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") String id,
-            @ApiBody(description = "職缺更新資料") JobPostingVo jobPostingVo) {
-        jobPostingVo.setId(id);
-        return ResponseType.Success(jobPostingService.updateJobPosting(jobPostingVo), "職缺更新成功");
+            @ApiBody(description = "職缺更新資料") UpdateJobPostingRequest request) {
+        return ResponseType.Success(jobPostingService.updateJobPosting(id, request), "職缺更新成功");
     }
 
     @DeleteMapping("/{id}")

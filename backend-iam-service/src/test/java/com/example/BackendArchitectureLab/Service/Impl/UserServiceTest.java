@@ -4,9 +4,12 @@ import com.example.BackendArchitectureLab.DataAccess.IRoleDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserRoleDataAccess;
 import com.example.BackendArchitectureLab.Dto.Query.UserSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Service.IRoleService;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.UserMapper;
 import com.example.BackendArchitectureLab.Util.IamLocalCacheManager;
 import com.example.BackendArchitectureLab.Vo.UserVo;
@@ -106,17 +109,6 @@ class UserServiceTest {
         testUser.setPassword("hashedPassword");
         testUser.setDisabled(false);
 
-        when(userMapper.toEntity(any(UserVo.class))).thenAnswer(invocation -> {
-            UserVo vo = invocation.getArgument(0);
-            User user = new User();
-            if (vo.getId() != null && !vo.getId().isBlank()) {
-                user.setId(UUID.fromString(vo.getId()));
-            }
-            user.setEmail(vo.getEmail());
-            user.setPassword(vo.getPassword());
-            user.setDisabled(vo.isDisabled());
-            return user;
-        });
         when(userMapper.toVo(any(User.class))).thenAnswer(invocation -> {
             User user = invocation.getArgument(0);
             UserVo vo = new UserVo();
@@ -124,6 +116,8 @@ class UserServiceTest {
                 vo.setId(user.getId().toString());
             }
             vo.setEmail(user.getEmail());
+            vo.setName(user.getName());
+            vo.setPhone(user.getPhone());
             vo.setPassword(user.getPassword());
             vo.setDisabled(user.isDisabled());
             return vo;
@@ -137,33 +131,16 @@ class UserServiceTest {
     void testCreateUser() {
         // Arrange
         doNothing().when(userDataAccess).save(any(User.class));
-        UserVo userVo = new UserVo();
-        userVo.setEmail("test@example.com");
-        userVo.setPassword("plainPassword");
+        CreateUserRequest request = new CreateUserRequest();
+        request.setEmail("test@example.com");
+        request.setPassword("plainPassword");
 
         // Act
-        UserVo result = userService.createUser(userVo);
+        UserVo result = userService.createUser(request);
 
         // Assert
         assertNotNull(result);
         verify(userDataAccess, times(1)).save(any(User.class));
-    }
-
-    @Test
-    @DisplayName("Should return all users")
-    void testGetUser() {
-        // Arrange
-        List<User> users = List.of(testUser);
-        when(userDataAccess.findAll()).thenReturn(users);
-
-        // Act
-        List<UserVo> result = userService.getUser();
-
-        // Assert
-        assertNotNull(result);
-        assertEquals(1, result.size());
-        assertEquals(testUser.getEmail(), result.get(0).getEmail());
-        verify(userDataAccess, times(1)).findAll();
     }
 
     @Test
@@ -198,30 +175,14 @@ class UserServiceTest {
     }
 
     @Test
-    @DisplayName("Should save user successfully")
-    void testSaveUser() {
-        // Arrange
-        doNothing().when(userDataAccess).save(any(User.class));
-        UserVo userVo = new UserVo();
-        userVo.setEmail("test@example.com");
-        userVo.setPassword("plainPassword");
-
-        // Act
-        userService.saveUser(userVo);
-
-        // Assert
-        verify(userDataAccess, times(1)).save(any(User.class));
-    }
-
-    @Test
-    @DisplayName("Should save new user with role successfully")
-    void testSaveUserWithRole_NewUser() {
-        // Arrange
-        UserVo userVo = new UserVo();
-        userVo.setEmail("newuser@example.com");
-        userVo.setPassword("plainPassword");
-        userVo.setDisabled(false);
-        userVo.setRoles(List.of(UUID.randomUUID().toString()));
+    @DisplayName("Should create user with roles successfully")
+    void testCreateUser_WithRoles() {
+        UUID roleId = UUID.randomUUID();
+        CreateUserRequest request = new CreateUserRequest();
+        request.setEmail("newuser@example.com");
+        request.setPassword("plainPassword");
+        request.setDisabled(false);
+        request.setRoles(List.of(roleId));
 
         doAnswer(invocation -> {
             User user = invocation.getArgument(0);
@@ -230,49 +191,48 @@ class UserServiceTest {
         }).when(userDataAccess).save(any(User.class));
         doNothing().when(roleService).userBindRole(anyString(), anyList());
 
-        // Act
-        userService.saveUserWithRole(userVo);
+        UserVo created = userService.createUser(request);
 
-        // Assert
+        assertNotNull(created);
         verify(userDataAccess, times(1)).save(any(User.class));
-        verify(roleService, times(1)).userBindRole(anyString(), anyList());
+        verify(roleService, times(1)).userBindRole(anyString(), eq(List.of(roleId.toString())));
     }
 
     @Test
     @DisplayName("Should update existing user with role successfully")
-    void testSaveUserWithRole_ExistingUser() {
-        // Arrange
-        UserVo userVo = new UserVo();
-        userVo.setId("existing-id");
-        userVo.setEmail("test@example.com");
-        userVo.setPassword("newPassword");
-        userVo.setRoles(List.of(UUID.randomUUID().toString()));
+    void testUpdateUser_ExistingUser() {
+        UUID userId = testUser.getId();
+        UUID roleId = UUID.randomUUID();
+        UpdateUserRequest request = new UpdateUserRequest();
+        request.setName("Updated Name");
+        request.setPhone("0987654321");
+        request.setPassword("newPassword");
+        request.setDisabled(true);
+        request.setRoles(List.of(roleId));
 
-        when(userDataAccess.findByEmail("test@example.com")).thenReturn(Optional.of(testUser));
+        when(userDataAccess.findById(userId)).thenReturn(Optional.of(testUser));
         doNothing().when(userDataAccess).save(any(User.class));
         doNothing().when(roleService).userBindRole(anyString(), anyList());
 
-        // Act
-        userService.saveUserWithRole(userVo);
+        userService.updateUser(userId, request);
 
-        // Assert
-        verify(userDataAccess, times(1)).findByEmail("test@example.com");
+        verify(userDataAccess, times(1)).findById(userId);
         verify(userDataAccess, times(1)).save(testUser);
-        verify(roleService, times(1)).userBindRole(anyString(), anyList());
+        assertEquals("Updated Name", testUser.getName());
+        assertTrue(testUser.isDisabled());
+        verify(roleService, times(1)).userBindRole(userId.toString(), List.of(roleId.toString()));
+        verify(iamLocalCacheManager).evictUser(testUser.getEmail());
     }
 
     @Test
-    @DisplayName("Should throw Exception when role list is null in saveUserWithRole")
-    void testSaveUserWithRole_RoleListNull() {
-        // Arrange
-        UserVo userVo = new UserVo();
-        userVo.setEmail("test@example.com");
-        userVo.setPassword("password");
-        userVo.setRoles(null);
+    @DisplayName("Should throw Exception when role list is null in updateUser")
+    void testUpdateUser_RoleListNull() {
+        UpdateUserRequest request = new UpdateUserRequest();
+        request.setPassword("password");
+        request.setRoles(null);
 
-        // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> userService.saveUserWithRole(userVo));
+                () -> userService.updateUser(testUser.getId(), request));
         assertEquals("Role list is required", exception.getMessage());
     }
 
@@ -437,74 +397,65 @@ class UserServiceTest {
 
     @Test
     @DisplayName("Should throw Exception when updating non-existing user with role")
-    void testSaveUserWithRole_ExistingUser_NotFound() {
-        // Arrange
-        UserVo userVo = new UserVo();
-        userVo.setId("existing-id");
-        userVo.setEmail("notfound@example.com");
-        userVo.setPassword("newPassword");
-        userVo.setRoles(List.of(UUID.randomUUID().toString()));
+    void testUpdateUser_NotFound() {
+        UUID missingId = UUID.randomUUID();
+        UpdateUserRequest request = new UpdateUserRequest();
+        request.setPassword("newPassword");
+        request.setRoles(List.of(UUID.randomUUID()));
 
-        when(userDataAccess.findByEmail("notfound@example.com")).thenReturn(Optional.empty());
+        when(userDataAccess.findById(missingId)).thenReturn(Optional.empty());
 
-        // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> userService.saveUserWithRole(userVo));
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
+                () -> userService.updateUser(missingId, request));
         assertEquals("User not found", exception.getMessage());
     }
 
     @Test
     @DisplayName("Should not hash password if already hashed ($2a$)")
     void testCreateUser_AlreadyHashedPassword_2a() {
-        // Arrange
-        UserVo userVo = new UserVo();
-        userVo.setEmail("test@example.com");
-        userVo.setPassword("$2a$10$alreadyHashedPassword");
-        
+        CreateUserRequest request = new CreateUserRequest();
+        request.setEmail("test@example.com");
+        request.setPassword("$2a$10$alreadyHashedPassword");
+
         doNothing().when(userDataAccess).save(any(User.class));
 
-        // Act
-        UserVo result = userService.createUser(userVo);
+        UserVo result = userService.createUser(request);
 
-        // Assert
         assertNotNull(result);
         verify(userDataAccess).save(any(User.class));
+        verify(passwordEncoder, never()).encode(anyString());
     }
 
     @Test
     @DisplayName("Should not hash password if already hashed ($2b$)")
-    void testSaveUser_AlreadyHashedPassword_2b() {
-        // Arrange
-        UserVo userVo = new UserVo();
-        userVo.setEmail("test@example.com");
-        userVo.setPassword("$2b$10$alreadyHashedPassword");
-        
+    void testCreateUser_AlreadyHashedPassword_2b() {
+        CreateUserRequest request = new CreateUserRequest();
+        request.setEmail("test@example.com");
+        request.setPassword("$2b$10$alreadyHashedPassword");
+
         doNothing().when(userDataAccess).save(any(User.class));
 
-        // Act
-        UserVo result = userService.saveUser(userVo);
+        UserVo result = userService.createUser(request);
 
-        // Assert
         assertNotNull(result);
         verify(userDataAccess).save(any(User.class));
+        verify(passwordEncoder, never()).encode(anyString());
     }
 
     @Test
     @DisplayName("Should not hash password if already hashed ($2y$)")
-    void testSaveUser_AlreadyHashedPassword_2y() {
-        // Arrange
-        UserVo userVo = new UserVo();
-        userVo.setEmail("test@example.com");
-        userVo.setPassword("$2y$10$alreadyHashedPassword");
-        
+    void testCreateUser_AlreadyHashedPassword_2y() {
+        CreateUserRequest request = new CreateUserRequest();
+        request.setEmail("test@example.com");
+        request.setPassword("$2y$10$alreadyHashedPassword");
+
         doNothing().when(userDataAccess).save(any(User.class));
 
-        // Act
-        UserVo result = userService.saveUser(userVo);
+        UserVo result = userService.createUser(request);
 
-        // Assert
         assertNotNull(result);
         verify(userDataAccess).save(any(User.class));
+        verify(passwordEncoder, never()).encode(anyString());
     }
 
     @Test
@@ -554,7 +505,7 @@ class UserServiceTest {
         when(userDataAccess.findById(userId)).thenReturn(Optional.empty());
 
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> userService.rebindUserRoles(userId, List.of("role1")));
         assertEquals("User not found", exception.getMessage());
     }

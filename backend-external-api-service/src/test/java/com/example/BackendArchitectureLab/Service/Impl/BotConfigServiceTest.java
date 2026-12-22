@@ -1,5 +1,10 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.CreateBotConfigRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateBotConfigRequest;
+import java.math.BigDecimal;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
 import com.example.BackendArchitectureLab.DataAccess.IBotConfigDataAccess;
 import com.example.BackendArchitectureLab.Entity.BotConfig;
 import com.example.BackendArchitectureLab.Exception.AppException;
@@ -79,20 +84,6 @@ class BotConfigServiceTest {
     }
 
     @Test
-    @DisplayName("findAll 應回傳所有 BotConfigVo 清單")
-    void testFindAll_Success() {
-        when(botConfigDataAccess.findAll()).thenReturn(List.of(testEntity));
-        when(botConfigMapper.toVo(testEntity)).thenReturn(testVo);
-
-        List<BotConfigVo> result = botConfigService.findAll();
-
-        assertNotNull(result);
-        assertEquals(1, result.size());
-        assertEquals(testVo, result.get(0));
-        verify(botConfigDataAccess).findAll();
-    }
-
-    @Test
     @DisplayName("findById 成功應回傳單筆 BotConfigVo")
     void testFindById_Success() {
         when(botConfigDataAccess.findById(testId)).thenReturn(Optional.of(testEntity));
@@ -118,11 +109,12 @@ class BotConfigServiceTest {
     @Test
     @DisplayName("create 應成功儲存並回傳 BotConfigVo")
     void testCreate_Success() {
-        when(botConfigMapper.toEntity(testVo)).thenReturn(testEntity);
+        CreateBotConfigRequest request = new CreateBotConfigRequest("LINE", "key", "value", null);
+        when(botConfigMapper.toEntity(request)).thenReturn(testEntity);
         when(botConfigDataAccess.save(testEntity)).thenReturn(testEntity);
         when(botConfigMapper.toVo(testEntity)).thenReturn(testVo);
 
-        BotConfigVo result = botConfigService.create(testVo);
+        BotConfigVo result = botConfigService.create(request);
 
         assertNotNull(result);
         assertEquals(testVo, result);
@@ -133,11 +125,19 @@ class BotConfigServiceTest {
     @DisplayName("update 成功應更新並回傳 BotConfigVo")
     void testUpdate_Success() {
         when(botConfigDataAccess.findById(testId)).thenReturn(Optional.of(testEntity));
-        when(botConfigMapper.toEntity(testVo)).thenReturn(testEntity);
+        UpdateBotConfigRequest request = new UpdateBotConfigRequest("LINE", "new-key", null, null);
+        testEntity.setCostLimitDaily(BigDecimal.TEN);
+        testEntity.setCostAlertAt(BigDecimal.ONE);
         when(botConfigDataAccess.save(testEntity)).thenReturn(testEntity);
         when(botConfigMapper.toVo(testEntity)).thenReturn(testVo);
 
-        BotConfigVo result = botConfigService.update(testId, testVo);
+        BotConfigVo result = botConfigService.update(testId, request);
+        assertEquals("LINE", testEntity.getPlatform());
+        assertEquals("new-key", testEntity.getConfigKey());
+        assertNull(testEntity.getConfigValue());
+        assertNull(testEntity.getDescription());
+        assertEquals(BigDecimal.TEN, testEntity.getCostLimitDaily());
+        assertEquals(BigDecimal.ONE, testEntity.getCostAlertAt());
 
         assertNotNull(result);
         assertEquals(testVo, result);
@@ -149,7 +149,8 @@ class BotConfigServiceTest {
     void testUpdate_NotFound_ThrowsAppException() {
         when(botConfigDataAccess.findById(testId)).thenReturn(Optional.empty());
 
-        AppException ex = assertThrows(AppException.class, () -> botConfigService.update(testId, testVo));
+        AppException ex = assertThrows(AppException.class, () -> botConfigService.update(testId,
+                new UpdateBotConfigRequest("LINE", "key", "value", null)));
         assertEquals(404, ex.getHttpStatus());
     }
 

@@ -3,11 +3,14 @@ package com.example.BackendArchitectureLab.Service;
 import com.example.BackendArchitectureLab.Vo.AlertCheckLimitVo;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Dto.Query.AlertCheckLimitSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateAlertCheckLimitRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateAlertCheckLimitRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface IAlertCheckLimitService {
@@ -17,15 +20,17 @@ public interface IAlertCheckLimitService {
 
     AlertCheckLimitVo getLimit(String tableName, String column);
 
+    Map<String, Double> getLimitMapByTable(String tableName);
+
     AlertCheckLimitVo insertLimit(String tableName, String column, double limitValue);
 
-    AlertCheckLimitVo updateLimit(AlertCheckLimitVo alertCheckLimitVo);
+    AlertCheckLimitVo updateLimit(UUID id, UpdateAlertCheckLimitRequest request);
 
     List<AlertCheckLimitVo> getLimit();
 
-    void deleteLimit(AlertCheckLimitVo alertCheckLimitVo);
+    void deleteLimit(UUID id);
 
-    AlertCheckLimitVo addLimit(AlertCheckLimitVo alertCheckLimitVo);
+    AlertCheckLimitVo addLimit(CreateAlertCheckLimitRequest request);
     
     /**
      * 搜尋告警檢查限制（支援分頁與條件查詢）

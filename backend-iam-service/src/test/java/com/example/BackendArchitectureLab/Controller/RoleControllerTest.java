@@ -1,14 +1,14 @@
 package com.example.BackendArchitectureLab.Controller;
 
-import com.example.BackendArchitectureLab.Service.IFunctionQueryService;
+import com.example.BackendArchitectureLab.Dto.Query.RoleSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateRoleRequest;
+import com.example.BackendArchitectureLab.Dto.Request.RoleUsersRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateRoleRequest;
 import com.example.BackendArchitectureLab.Service.IRoleService;
-import com.example.BackendArchitectureLab.Service.IUserService;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
-import com.example.BackendArchitectureLab.Vo.PermissionVo;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Vo.RoleVo;
-import com.example.BackendArchitectureLab.Dto.Query.RoleSearchQuery;
 import com.example.BackendArchitectureLab.Vo.UserVo;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,12 +38,6 @@ class RoleControllerTest {
     @Mock
     private IRoleService roleService;
 
-    @Mock
-    private IFunctionQueryService functionQueryService;
-
-    @Mock
-    private IUserService userService;
-
     @InjectMocks
     private RoleController roleController;
 
@@ -61,14 +55,16 @@ class RoleControllerTest {
     @Test
     @DisplayName("Should create role with functions successfully")
     void testCreateRole() {
-        when(roleService.addRoleWithFunctions(any(RoleVo.class))).thenReturn(testRole);
+        CreateRoleRequest request = new CreateRoleRequest();
+        request.setName("ROLE_ADMIN");
+        when(roleService.addRoleWithFunctions(any(CreateRoleRequest.class))).thenReturn(testRole);
 
-        ResponseType<RoleVo> response = roleController.createRole(testRole);
+        ResponseType<RoleVo> response = roleController.createRole(request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals(testRole, response.getData());
-        verify(roleService).addRoleWithFunctions(testRole);
+        verify(roleService).addRoleWithFunctions(request);
     }
 
     @Test
@@ -98,42 +94,54 @@ class RoleControllerTest {
     @Test
     @DisplayName("Should update role successfully")
     void testUpdateRole() {
-        when(roleService.updateRoleWithFunctions(any(RoleVo.class))).thenReturn(testRole);
+        UpdateRoleRequest request = new UpdateRoleRequest();
+        request.setName("ROLE_ADMIN");
+        when(roleService.updateRoleWithFunctions(eq(testId), any(UpdateRoleRequest.class))).thenReturn(testRole);
 
-        ResponseType<RoleVo> response = roleController.updateRole(testId.toString(), testRole);
+        ResponseType<RoleVo> response = roleController.updateRole(testId, request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals(testRole, response.getData());
-        verify(roleService).updateRoleWithFunctions(any(RoleVo.class));
+        verify(roleService).updateRoleWithFunctions(testId, request);
     }
 
     @Test
     @DisplayName("Should delete role successfully")
     void testDeleteRole() {
-        ResponseType<String> response = roleController.deleteRole(testId.toString());
+        ResponseType<String> response = roleController.deleteRole(testId);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
-        verify(roleService).deleteRole(any(RoleVo.class));
+        verify(roleService).deleteRole(testId);
     }
 
     @Test
-    @DisplayName("Should bind role to function")
-    void testFunctionBindRole() {
-        PermissionVo permissionVo = new PermissionVo();
-        permissionVo.setFunction("f1");
-        permissionVo.setRoleList(List.of(testId.toString()));
+    @DisplayName("Should query and bind role users via RESTful endpoints")
+    void testRoleUserRelations() {
+        UUID userId = UUID.randomUUID();
+        RoleUsersRequest request = new RoleUsersRequest();
+        request.setUserIds(List.of(userId));
 
+        UserVo userVo = new UserVo();
+        userVo.setId(userId.toString());
         FunctionVo functionVo = new FunctionVo();
-        functionVo.setId("f1");
-        when(functionQueryService.getFunctionById("f1")).thenReturn(functionVo);
+        functionVo.setId(UUID.randomUUID().toString());
+        when(roleService.getRoleById(testId.toString())).thenReturn(testRole);
+        when(roleService.getUserByRole(testId.toString())).thenReturn(List.of(userVo));
+        when(roleService.getFunctionByRole(testId.toString())).thenReturn(List.of(functionVo));
 
-        ResponseType<FunctionVo> response = roleController.functionBindRole(permissionVo);
+        ResponseType<RoleVo> bindRes = roleController.bindRoleUsers(testId, request);
+        ResponseType<List<UserVo>> usersRes = roleController.getRoleUsers(testId);
+        ResponseType<List<FunctionVo>> funcsRes = roleController.getRoleFunctions(testId);
+        ResponseType<RoleVo> unbindRes = roleController.unbindRoleUsers(testId, request);
 
-        assertNotNull(response);
-        assertEquals(200, response.getCode());
-        verify(roleService).functionBindRole("f1", List.of(testId.toString()));
+        assertEquals(200, bindRes.getCode());
+        assertEquals(1, usersRes.getData().size());
+        assertEquals(1, funcsRes.getData().size());
+        assertEquals(200, unbindRes.getCode());
+        verify(roleService).roleBindUser(testId.toString(), List.of(userId.toString()));
+        verify(roleService).roleUnbindUser(testId.toString(), List.of(userId.toString()));
     }
 
     @Test

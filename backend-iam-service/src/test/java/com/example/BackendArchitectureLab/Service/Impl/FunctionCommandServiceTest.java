@@ -2,8 +2,15 @@ package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.DataAccess.IFunctionDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IRoleFunctionDataAccess;
+import com.example.BackendArchitectureLab.Dto.Request.BatchFunctionDeleteItem;
+import com.example.BackendArchitectureLab.Dto.Request.BatchFunctionUpsertItem;
+import com.example.BackendArchitectureLab.Dto.Request.CreateFunctionRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateFunctionRequest;
 import com.example.BackendArchitectureLab.Entity.Function;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.FunctionMapper;
+import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.IamLocalCacheManager;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,16 +23,24 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.util.*;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for FunctionCommandService.
- * Uses Mockito to mock IFunctionDataAccess and IRoleFunctionDataAccess dependencies.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -39,6 +54,9 @@ class FunctionCommandServiceTest {
 
     @Mock
     private FunctionMapper functionMapper;
+
+    @Mock
+    private CacheExecutor cacheExecutor;
 
     @Mock
     private IamLocalCacheManager iamLocalCacheManager;
@@ -56,19 +74,8 @@ class FunctionCommandServiceTest {
         testFunction = new Function();
         testFunction.setId(testId);
         testFunction.setName("Test Function");
+        testFunction.setParent("old-parent");
 
-        when(functionMapper.toEntity(any(FunctionVo.class))).thenAnswer(invocation -> {
-            FunctionVo vo = invocation.getArgument(0);
-            Function function = new Function();
-            if (vo.getId() != null && !vo.getId().isEmpty()) {
-                function.setId(UUID.fromString(vo.getId()));
-            }
-            function.setName(vo.getName());
-            function.setParent(vo.getParent());
-            function.setSort(vo.getSort());
-            function.setType(vo.getType());
-            return function;
-        });
         when(functionMapper.toVo(any(Function.class))).thenAnswer(invocation -> {
             Function function = invocation.getArgument(0);
             FunctionVo vo = new FunctionVo();
@@ -85,7 +92,7 @@ class FunctionCommandServiceTest {
 
     @Test
     void testAddFunction_Success() {
-        FunctionVo newFunction = new FunctionVo();
+        CreateFunctionRequest newFunction = new CreateFunctionRequest();
         newFunction.setName("New Function");
 
         when(functionDataAccess.findFunctionByNameAndParent("New Function", "")).thenReturn(List.of());
@@ -100,27 +107,12 @@ class FunctionCommandServiceTest {
     }
 
     @Test
-    void testAddFunction_IdNotNull_ThrowsException() {
-        FunctionVo functionWithId = new FunctionVo();
-        functionWithId.setId(testId.toString());
-        functionWithId.setName("Test");
-
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
-            functionCommandService.addFunction(functionWithId);
-        });
-
-        assertEquals("Key must be null", exception.getMessage());
-        verify(functionDataAccess, never()).save(any());
-    }
-
-    @Test
     void testAddFunction_NameNull_ThrowsException() {
-        FunctionVo functionWithoutName = new FunctionVo();
+        CreateFunctionRequest functionWithoutName = new CreateFunctionRequest();
         functionWithoutName.setName(null);
 
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
-            functionCommandService.addFunction(functionWithoutName);
-        });
+        Exception exception = assertThrows(IllegalArgumentException.class,
+                () -> functionCommandService.addFunction(functionWithoutName));
 
         assertEquals("Name must not be null", exception.getMessage());
         verify(functionDataAccess, never()).save(any());
@@ -128,42 +120,55 @@ class FunctionCommandServiceTest {
 
     @Test
     void testAddFunction_NameAlreadyExists_ThrowsException() {
-        FunctionVo newFunction = new FunctionVo();
+        CreateFunctionRequest newFunction = new CreateFunctionRequest();
         newFunction.setName("Existing Function");
 
         when(functionDataAccess.findFunctionByNameAndParent("Existing Function", ""))
                 .thenReturn(List.of(testFunction));
 
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
-            functionCommandService.addFunction(newFunction);
-        });
+        Exception exception = assertThrows(ResourceConflictException.class,
+                () -> functionCommandService.addFunction(newFunction));
 
         assertEquals("Name already exists", exception.getMessage());
         verify(functionDataAccess, never()).save(any());
     }
 
     @Test
-    void testUpdateFunction_Success() {
-        FunctionVo updateVo = new FunctionVo();
-        updateVo.setId(testId.toString());
-        updateVo.setName("Test Function");
+    void testUpdateFunction_Success_UpdatesManagedEntityAndEvictsOldAndNewCacheKeys() {
+        UpdateFunctionRequest updateReq = new UpdateFunctionRequest();
+        updateReq.setName("Renamed Function");
+        updateReq.setParent("new-parent");
+        updateReq.setSort("2");
+        updateReq.setType(3);
 
         when(functionDataAccess.findById(testId)).thenReturn(Optional.of(testFunction));
+        when(functionDataAccess.findFunctionByNameAndParent("Renamed Function", "new-parent")).thenReturn(List.of());
         when(functionDataAccess.save(any(Function.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        functionCommandService.updateFunction(updateVo);
+        functionCommandService.updateFunction(testId, updateReq);
 
-        verify(functionDataAccess).save(any(Function.class));
+        verify(functionDataAccess).save(testFunction);
+        assertEquals("Renamed Function", testFunction.getName());
+        assertEquals("new-parent", testFunction.getParent());
+        verify(cacheExecutor).evict(
+                "functions",
+                testId.toString(),
+                testId,
+                "all",
+                "byname:Test Function",
+                "bynameparent:Test Function:old-parent",
+                "byname:Renamed Function",
+                "bynameparent:Renamed Function:new-parent"
+        );
     }
 
     @Test
     void testUpdateFunction_IdNull_ThrowsException() {
-        FunctionVo functionWithoutId = new FunctionVo();
-        functionWithoutId.setName("Test");
+        UpdateFunctionRequest req = new UpdateFunctionRequest();
+        req.setName("Test");
 
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
-            functionCommandService.updateFunction(functionWithoutId);
-        });
+        Exception exception = assertThrows(IllegalArgumentException.class,
+                () -> functionCommandService.updateFunction(null, req));
 
         assertEquals("Key must not be null", exception.getMessage());
         verify(functionDataAccess, never()).save(any());
@@ -171,13 +176,11 @@ class FunctionCommandServiceTest {
 
     @Test
     void testUpdateFunction_NameNull_ThrowsException() {
-        FunctionVo functionWithoutName = new FunctionVo();
-        functionWithoutName.setId(testId.toString());
+        UpdateFunctionRequest functionWithoutName = new UpdateFunctionRequest();
         functionWithoutName.setName(null);
 
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
-            functionCommandService.updateFunction(functionWithoutName);
-        });
+        Exception exception = assertThrows(IllegalArgumentException.class,
+                () -> functionCommandService.updateFunction(testId, functionWithoutName));
 
         assertEquals("Name must not be null", exception.getMessage());
         verify(functionDataAccess, never()).save(any());
@@ -185,16 +188,14 @@ class FunctionCommandServiceTest {
 
     @Test
     void testUpdateFunction_NonExistentId_ThrowsException() {
-        FunctionVo updateVo = new FunctionVo();
         UUID nonExistentId = UUID.randomUUID();
-        updateVo.setId(nonExistentId.toString());
-        updateVo.setName("Non-existent Function");
+        UpdateFunctionRequest updateReq = new UpdateFunctionRequest();
+        updateReq.setName("Non-existent Function");
 
         when(functionDataAccess.findById(nonExistentId)).thenReturn(Optional.empty());
 
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
-            functionCommandService.updateFunction(updateVo);
-        });
+        Exception exception = assertThrows(ResourceNotFoundException.class,
+                () -> functionCommandService.updateFunction(nonExistentId, updateReq));
 
         assertEquals("Function not found", exception.getMessage());
         verify(functionDataAccess, never()).save(any());
@@ -207,10 +208,7 @@ class FunctionCommandServiceTest {
         doNothing().when(roleFunctionDataAccess).deleteByFunctionIds(subtreeIds);
         doNothing().when(functionDataAccess).deleteByIds(subtreeIds);
 
-        FunctionVo deleteVo = new FunctionVo();
-        deleteVo.setId(testId.toString());
-        deleteVo.setName("Test Function");
-        functionCommandService.deleteFunction(deleteVo);
+        functionCommandService.deleteFunction(testId);
 
         verify(functionDataAccess).collectSubtreeIds(List.of(testId));
         verify(roleFunctionDataAccess).deleteByFunctionIds(subtreeIds);
@@ -219,11 +217,8 @@ class FunctionCommandServiceTest {
 
     @Test
     void testDeleteFunction_IdNull_ThrowsException() {
-        FunctionVo functionWithoutId = new FunctionVo();
-
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
-            functionCommandService.deleteFunction(functionWithoutId);
-        });
+        Exception exception = assertThrows(IllegalArgumentException.class,
+                () -> functionCommandService.deleteFunction(null));
 
         assertEquals("Key must not be null", exception.getMessage());
         verify(roleFunctionDataAccess, never()).deleteByFunctionIds(any());
@@ -231,23 +226,21 @@ class FunctionCommandServiceTest {
     }
 
     @Test
-    void testDeleteFunction_WithList_Success() {
+    void testDeleteFunctions_WithList_Success() {
         UUID id1 = UUID.randomUUID();
         UUID id2 = UUID.randomUUID();
         List<UUID> subtreeIds = List.of(id1, id2);
 
-        FunctionVo vo1 = new FunctionVo();
-        vo1.setId(id1.toString());
-        FunctionVo vo2 = new FunctionVo();
-        vo2.setId(id2.toString());
-
-        List<FunctionVo> functionVos = Arrays.asList(vo1, vo2);
+        BatchFunctionDeleteItem item1 = new BatchFunctionDeleteItem();
+        item1.setId(id1);
+        BatchFunctionDeleteItem item2 = new BatchFunctionDeleteItem();
+        item2.setId(id2);
 
         when(functionDataAccess.collectSubtreeIds(List.of(id1, id2))).thenReturn(subtreeIds);
         doNothing().when(roleFunctionDataAccess).deleteByFunctionIds(subtreeIds);
         doNothing().when(functionDataAccess).deleteByIds(subtreeIds);
 
-        functionCommandService.deleteFunction(functionVos);
+        functionCommandService.deleteFunctions(Arrays.asList(item1, item2));
 
         verify(functionDataAccess).collectSubtreeIds(List.of(id1, id2));
         verify(roleFunctionDataAccess).deleteByFunctionIds(subtreeIds);
@@ -255,10 +248,8 @@ class FunctionCommandServiceTest {
     }
 
     @Test
-    void testDeleteFunction_WithEmptyList_DoesNothing() {
-        List<FunctionVo> emptyList = Collections.emptyList();
-
-        functionCommandService.deleteFunction(emptyList);
+    void testDeleteFunctions_WithEmptyList_DoesNothing() {
+        functionCommandService.deleteFunctions(Collections.emptyList());
 
         verify(functionDataAccess, never()).findAllById(anyList());
         verify(roleFunctionDataAccess, never()).deleteAllByFunctionIn(anyList());
@@ -266,20 +257,20 @@ class FunctionCommandServiceTest {
     }
 
     @Test
-    void testSaveFunction_Success() {
-        FunctionVo vo1 = new FunctionVo();
-        vo1.setId(testId.toString());
-        vo1.setName("Function 1");
-        vo1.setParent("parent-1");
-        vo1.setSort("1");
-        vo1.setType(1);
+    void testSaveFunctions_Success() {
+        BatchFunctionUpsertItem item = new BatchFunctionUpsertItem();
+        item.setId(testId);
+        item.setName("Function 1");
+        item.setParent("parent-1");
+        item.setSort("1");
+        item.setType(1);
 
-        List<FunctionVo> functionVos = Collections.singletonList(vo1);
-
+        when(functionDataAccess.findAllById(List.of(testId))).thenReturn(List.of(testFunction));
         when(functionDataAccess.saveAll(anyList())).thenReturn(Collections.emptyList());
 
-        functionCommandService.saveFunction(functionVos);
+        functionCommandService.saveFunctions(Collections.singletonList(item));
 
+        @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Function>> captor = ArgumentCaptor.forClass(List.class);
         verify(functionDataAccess).saveAll(captor.capture());
 
@@ -290,10 +281,8 @@ class FunctionCommandServiceTest {
     }
 
     @Test
-    void testSaveFunction_WithEmptyList_DoesNothing() {
-        List<FunctionVo> emptyList = Collections.emptyList();
-
-        functionCommandService.saveFunction(emptyList);
+    void testSaveFunctions_WithEmptyList_DoesNothing() {
+        functionCommandService.saveFunctions(Collections.emptyList());
 
         verify(functionDataAccess, never()).saveAll(anyList());
     }

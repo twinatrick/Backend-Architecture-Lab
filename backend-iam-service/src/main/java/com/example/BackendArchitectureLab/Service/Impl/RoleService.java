@@ -1,11 +1,16 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Dto.Query.RoleSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateRoleRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateRoleRequest;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Service.IRoleService;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
+import com.example.BackendArchitectureLab.Util.UuidParseUtil;
 import com.example.BackendArchitectureLab.Util.IamLocalCacheManager;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
@@ -81,25 +86,26 @@ public class RoleService implements IRoleService {
     @Transactional
     @Caching(evict = {
         @CacheEvict(value = "roles", key = "'all'"),
-        @CacheEvict(value = "roles", key = "'byname:' + #roleOutVo.name")
+        @CacheEvict(value = "roles", key = "'byname:' + #request.name", condition = "#request != null && #request.name != null")
     })
-    public RoleVo addRole(RoleVo roleOutVo) {
-        return doAddRole(roleOutVo);
+    public RoleVo addRole(CreateRoleRequest request) {
+        return doAddRole(request);
     }
 
-    private RoleVo doAddRole(RoleVo roleOutVo) {
-        Role role = roleMapper.toEntity(roleOutVo);
-        Role exampleRole = new Role();
-        exampleRole.setName(role.getName());
-        Example<Role> example = Example.of(exampleRole);
-        if (role.getId() != null) {
-            throw new IllegalArgumentException("Key must be null");
-        } else if (role.getName() == null) {
+    private RoleVo doAddRole(CreateRoleRequest request) {
+        if (request == null || request.getName() == null || request.getName().isBlank()) {
             throw new IllegalArgumentException("Name must not be null");
-        } else if (roleDataAccess.exists(example)) {
-            throw new IllegalArgumentException("Name already exists");
+        }
+        Role exampleRole = new Role();
+        exampleRole.setName(request.getName());
+        Example<Role> example = Example.of(exampleRole);
+        if (roleDataAccess.exists(example)) {
+            throw ResourceConflictException.duplicateName("Name already exists");
         }
 
+        Role role = new Role();
+        role.setName(request.getName());
+        role.setDescription(request.getDescription());
         return roleMapper.toVo(roleDataAccess.save(role));
     }
 
@@ -107,12 +113,11 @@ public class RoleService implements IRoleService {
     @Override
     @Caching(evict = {
         @CacheEvict(value = "roles", key = "'all'"),
-        @CacheEvict(value = "roles", key = "'byname:' + #roleOutVo.name"),
-        @CacheEvict(value = "roles", key = "#roleOutVo.id", condition = "#roleOutVo.id != null")
+        @CacheEvict(value = "roles", key = "'byname:' + #request.name", condition = "#request != null && #request.name != null")
     })
-    public RoleVo addRoleWithFunctions(RoleVo roleOutVo) {
-        RoleVo savedRole = doAddRole(roleOutVo);
-        syncRoleFunctions(savedRole.getId(), roleOutVo.getFunctionIds());
+    public RoleVo addRoleWithFunctions(CreateRoleRequest request) {
+        RoleVo savedRole = doAddRole(request);
+        syncRoleFunctions(savedRole.getId(), request.getFunctionIds());
         evictCache("roles", savedRole.getId().toString());
         return getRoleById(savedRole.getId().toString());
     }
@@ -135,7 +140,7 @@ public class RoleService implements IRoleService {
             }
             Role role = roleDataAccess.findByIdWithRoleFunctions(roleUuid)
                     .or(() -> roleDataAccess.findById(roleUuid))
-                    .orElseThrow(() -> new IllegalArgumentException("Role not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Role not found"));
             return roleMapper.toVo(role);
         });
         return cacheExecutor.executeCacheable("roles", roleId, loader);
@@ -172,36 +177,44 @@ public class RoleService implements IRoleService {
     @Override
     @Transactional
     @Caching(evict = {
-        @CacheEvict(value = "roles", key = "#roleOutVo.id"),
-        @CacheEvict(value = "roles", key = "'byname:' + #roleOutVo.name"),
+        @CacheEvict(value = "roles", key = "#id.toString()", condition = "#id != null"),
+        @CacheEvict(value = "roles", key = "'byname:' + #request.name", condition = "#request != null && #request.name != null"),
         @CacheEvict(value = "roles", key = "'all'"),
         @CacheEvict(value = "userPermissionsVo", allEntries = true),
         @CacheEvict(value = "userInfo", allEntries = true)
     })
-    public RoleVo updateRole(RoleVo roleOutVo) {
-        return doUpdateRole(roleOutVo);
+    public RoleVo updateRole(UUID id, UpdateRoleRequest request) {
+        return doUpdateRole(id, request);
     }
 
-    private RoleVo doUpdateRole(RoleVo roleOutVo) {
-        Role role = roleMapper.toEntity(roleOutVo);
-        if (role.getId() == null) {
+    private RoleVo doUpdateRole(UUID id, UpdateRoleRequest request) {
+        if (id == null) {
             throw new IllegalArgumentException("Key must not be null");
-        } else if (role.getName() == null) {
+        }
+        if (request == null || request.getName() == null || request.getName().isBlank()) {
             throw new IllegalArgumentException("Name must not be null");
         }
-        Role existing = roleDataAccess.findById(role.getId()).orElseThrow(
-                () -> new IllegalArgumentException("Role not found")
+        Role existing = roleDataAccess.findById(id).orElseThrow(
+                () -> new ResourceNotFoundException("Role not found")
         );
         String oldName = existing.getName();
-        if (isSystemReservedRole(oldName) && !oldName.equalsIgnoreCase(role.getName().trim())) {
+        if (isSystemReservedRole(oldName) && !oldName.equalsIgnoreCase(request.getName().trim())) {
             throw new AppException("FORBIDDEN_SYSTEM_ROLE", "系統核心角色不可變更名稱", 400);
         }
-        existing.setName(role.getName());
-        existing.setDescription(role.getDescription());
+        if (oldName == null || !oldName.equals(request.getName())) {
+            Role exampleRole = new Role();
+            exampleRole.setName(request.getName());
+            if (roleDataAccess.exists(Example.of(exampleRole))) {
+                throw ResourceConflictException.duplicateName("Name already exists");
+            }
+        }
+        existing.setName(request.getName());
+        existing.setDescription(request.getDescription());
         RoleVo result = roleMapper.toVo(roleDataAccess.save(existing));
         if (oldName != null) {
             evictCache("roles", "byname:" + oldName);
         }
+        evictCache("roles", id.toString());
         evictAllLocalCaches();
         return result;
     }
@@ -209,21 +222,22 @@ public class RoleService implements IRoleService {
     @Transactional
     @Override
     @Caching(evict = {
-        @CacheEvict(value = "roles", key = "#roleOutVo.id"),
-        @CacheEvict(value = "roles", key = "'byname:' + #roleOutVo.name"),
+        @CacheEvict(value = "roles", key = "#id.toString()", condition = "#id != null"),
+        @CacheEvict(value = "roles", key = "'byname:' + #request.name", condition = "#request != null && #request.name != null"),
         @CacheEvict(value = "roles", key = "'all'"),
-        @CacheEvict(value = "roleFunctions", key = "#roleOutVo.id"),
+        @CacheEvict(value = "roleFunctions", key = "#id.toString()", condition = "#id != null"),
         @CacheEvict(value = "userPermissionsVo", allEntries = true),
         @CacheEvict(value = "userInfo", allEntries = true)
     })
-    public RoleVo updateRoleWithFunctions(RoleVo roleOutVo) {
-        RoleVo updatedRole = doUpdateRole(roleOutVo);
-        syncRoleFunctions(updatedRole.getId(), roleOutVo.getFunctionIds());
+    public RoleVo updateRoleWithFunctions(UUID id, UpdateRoleRequest request) {
+        RoleVo updatedRole = doUpdateRole(id, request);
+        syncRoleFunctions(updatedRole.getId(), request.getFunctionIds());
         evictCache("roles", updatedRole.getId().toString());
         evictCache("roles", "all");
-        if (roleOutVo.getName() != null) {
-            evictCache("roles", "byname:" + roleOutVo.getName());
+        if (request.getName() != null) {
+            evictCache("roles", "byname:" + request.getName());
         }
+        evictCache("roleFunctions", updatedRole.getId().toString());
         clearCache("userPermissionsVo");
         clearCache("userInfo");
         evictAllLocalCaches();
@@ -233,22 +247,20 @@ public class RoleService implements IRoleService {
     @Transactional
     @Override
     @Caching(evict = {
-        @CacheEvict(value = "roles", key = "#roleOutVo.id"),
-        @CacheEvict(value = "roles", key = "'byname:' + #roleOutVo.name"),
+        @CacheEvict(value = "roles", key = "#roleId.toString()", condition = "#roleId != null"),
         @CacheEvict(value = "roles", key = "'all'"),
-        @CacheEvict(value = "roleFunctions", key = "#roleOutVo.id"),
+        @CacheEvict(value = "roleFunctions", key = "#roleId.toString()", condition = "#roleId != null"),
         @CacheEvict(value = "userRoles", allEntries = true),
         @CacheEvict(value = "users", allEntries = true),
         @CacheEvict(value = "userPermissionsVo", allEntries = true),
         @CacheEvict(value = "userInfo", allEntries = true)
     })
-    public void deleteRole(RoleVo roleOutVo) {
-        Role role = roleMapper.toEntity(roleOutVo);
-        if (role.getId() == null) {
+    public void deleteRole(UUID roleId) {
+        if (roleId == null) {
             throw new IllegalArgumentException("Key must not be null");
         }
-        role = roleDataAccess.findById(role.getId()).orElseThrow(
-                () -> new IllegalArgumentException("Role not found")
+        Role role = roleDataAccess.findById(roleId).orElseThrow(
+                () -> new ResourceNotFoundException("Role not found")
         );
         if (isSystemReservedRole(role.getName())) {
             throw new AppException("FORBIDDEN_SYSTEM_ROLE", "系統核心角色不可刪除", 400);
@@ -262,6 +274,8 @@ public class RoleService implements IRoleService {
         if (deletedRoleName != null) {
             evictCache("roles", "byname:" + deletedRoleName);
         }
+        evictCache("roles", deletedRoleId.toString());
+        evictCache("roleFunctions", deletedRoleId.toString());
         evictCache("userRoles", "byrole:" + deletedRoleId);
         clearCache("users");
         clearCache("userPermissionsVo");
@@ -285,7 +299,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("Function list is empty");
         }
         Role role = roleDataAccess.findById(roleUuid).orElseThrow(
-                () -> new IllegalArgumentException("Role not found")
+                () -> new ResourceNotFoundException("Role not found")
         );
         List<UUID> functionUuids = functionIds.stream().map(UUID::fromString).toList();
         List<Function> functions = functionDataAccess.findAllById(functionUuids);
@@ -316,7 +330,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("Role list is empty");
         }
         Function function = functionDataAccess.findById(functionUuid).orElseThrow(
-                () -> new IllegalArgumentException("Function not found")
+                () -> new ResourceNotFoundException("Function not found")
         );
         List<UUID> roleUuids = roleIds.stream().map(UUID::fromString).toList();
         List<Role> roles = roleDataAccess.findAllById(roleUuids);
@@ -357,7 +371,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("User list is empty");
         }
         Role role = roleDataAccess.findById(roleUuid).orElseThrow(
-                () -> new IllegalArgumentException("Role not found")
+                () -> new ResourceNotFoundException("Role not found")
         );
         Set<UUID> userUuidSet = userIds.stream()
                 .map(UUID::fromString)
@@ -366,7 +380,7 @@ public class RoleService implements IRoleService {
         List<User> users = userDataAccess.findAllById(userUuids);
 
         if (users.size() != userUuids.size()) {
-            throw new IllegalArgumentException("User not found");
+            throw new ResourceNotFoundException("User not found");
         }
 
         List<UserRole> existingAllRoles = userRoleDataAccess.findByUserIdIn(userUuids);
@@ -431,7 +445,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("Role list is required");
         }
         User user = userDataAccess.findById(userUuid).orElseThrow(
-                () -> new IllegalArgumentException("User not found")
+                () -> new ResourceNotFoundException("User not found")
         );
 
         Set<UUID> roleUuidSet = roleIds.stream()
@@ -487,7 +501,7 @@ public class RoleService implements IRoleService {
 
         List<Role> roles = roleDataAccess.findAllById(List.copyOf(toAdd));
         if (roles.size() != toAdd.size()) {
-            throw new IllegalArgumentException("Role not found");
+            throw new ResourceNotFoundException("Role not found");
         }
 
         List<UserRole> userRoles = roles.stream().map(role -> {
@@ -521,7 +535,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("User list is empty");
         }
         Role role = roleDataAccess.findById(roleUuid).orElseThrow(
-                () -> new IllegalArgumentException("Role not found")
+                () -> new ResourceNotFoundException("Role not found")
         );
         List<UUID> userUuids = userIds.stream().map(UUID::fromString).toList();
         List<User> users = userDataAccess.findAllById(userUuids);
@@ -558,7 +572,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("Role list is empty");
         }
         User user = userDataAccess.findById(userUuid).orElseThrow(
-                () -> new IllegalArgumentException("User not found")
+                () -> new ResourceNotFoundException("User not found")
         );
         List<UUID> roleUuids = roleIds.stream().map(UUID::fromString).toList();
         List<Role> roles = roleDataAccess.findAllById(roleUuids);
@@ -592,7 +606,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("Key must not be null");
         }
         User user = userDataAccess.findById(userUuid).orElseThrow(
-                () -> new IllegalArgumentException("User not found")
+                () -> new ResourceNotFoundException("User not found")
         );
         if (DEFAULT_ADMIN_EMAIL.equalsIgnoreCase(user.getEmail())) {
             throw new AppException("FORBIDDEN_ADMIN_ROLE_UNBIND", "不可移除預設管理員帳號的 admin 角色", 400);
@@ -633,7 +647,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("Function list is empty");
         }
         Role role = roleDataAccess.findById(roleUuid).orElseThrow(
-                () -> new IllegalArgumentException("Role not found")
+                () -> new ResourceNotFoundException("Role not found")
         );
         List<UUID> functionUuids = functionIds.stream().map(UUID::fromString).toList();
         List<Function> functions = functionDataAccess.findAllById(functionUuids);
@@ -659,7 +673,7 @@ public class RoleService implements IRoleService {
             throw new IllegalArgumentException("Role list is empty");
         }
         Function function = functionDataAccess.findById(functionUuid).orElseThrow(
-                () -> new IllegalArgumentException("Function not found")
+                () -> new ResourceNotFoundException("Function not found")
         );
         List<UUID> roleUuids = roleIds.stream().map(UUID::fromString).toList();
         List<Role> roles = roleDataAccess.findAllById(roleUuids);
@@ -684,7 +698,7 @@ public class RoleService implements IRoleService {
                 throw new IllegalArgumentException("Key must not be null");
             }
             Role role = roleDataAccess.findByIdWithRoleFunctions(roleUuid).orElseThrow(
-                    () -> new IllegalArgumentException("Role not found")
+                    () -> new ResourceNotFoundException("Role not found")
             );
             return role.getRoleFunctions().stream()
                     .map(RoleFunction::getFunction)
@@ -702,7 +716,7 @@ public class RoleService implements IRoleService {
                 throw new IllegalArgumentException("Key must not be null");
             }
             Function function = functionDataAccess.findByIdWithRoleFunctions(functionUuid).orElseThrow(
-                    () -> new IllegalArgumentException("Function not found")
+                    () -> new ResourceNotFoundException("Function not found")
             );
             List<Role> roles = enrichRolesWithFunctions(
                     function.getRoleFunctions().stream()
@@ -725,7 +739,7 @@ public class RoleService implements IRoleService {
                 throw new IllegalArgumentException("Key must not be null");
             }
             Role role = roleDataAccess.findByIdWithUserRoles(roleUuid).orElseThrow(
-                    () -> new IllegalArgumentException("Role not found")
+                    () -> new ResourceNotFoundException("Role not found")
             );
             List<User> users = enrichUsersWithRoles(
                     role.getUserRoles().stream()
@@ -748,7 +762,7 @@ public class RoleService implements IRoleService {
                 throw new IllegalArgumentException("Key must not be null");
             }
             User user = userDataAccess.findByIdWithRoles(userUuid).orElseThrow(
-                    () -> new IllegalArgumentException("User not found")
+                    () -> new ResourceNotFoundException("User not found")
             );
             List<Role> roles = enrichRolesWithFunctions(
                     user.getRoles().stream()
@@ -871,7 +885,7 @@ public class RoleService implements IRoleService {
     }
 
     private UUID mapUuid(String id) {
-        return id == null || id.isBlank() ? null : UUID.fromString(id);
+        return UuidParseUtil.parseNonBlank(id);
     }
 
     private void evictCache(String cacheName, String key) {
@@ -894,24 +908,27 @@ public class RoleService implements IRoleService {
         }
     }
 
-    private void syncRoleFunctions(UUID roleId, List<String> functionIds) {
+    private void syncRoleFunctions(UUID roleId, List<UUID> functionIds) {
         if (functionIds == null) {
             return;
         }
         Role role = roleDataAccess.findById(roleId).orElseThrow(
-                () -> new IllegalArgumentException("Role not found")
+                () -> new ResourceNotFoundException("Role not found")
         );
         roleFunctionDataAccess.deleteByRoleKey(roleId);
         if (functionIds.isEmpty()) {
             return;
         }
         List<UUID> functionUuids = functionIds.stream()
-                .map(UUID::fromString)
+                .filter(Objects::nonNull)
                 .distinct()
                 .toList();
+        if (functionUuids.isEmpty()) {
+            return;
+        }
         List<Function> functions = functionDataAccess.findAllById(functionUuids);
         if (functions.size() != functionUuids.size()) {
-            throw new IllegalArgumentException("Function not found");
+            throw new ResourceNotFoundException("Function not found");
         }
         List<RoleFunction> roleFunctions = functions.stream().map(function -> {
             RoleFunction roleFunction = new RoleFunction();

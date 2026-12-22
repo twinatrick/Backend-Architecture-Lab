@@ -21,20 +21,8 @@ public interface FunctionMapper {
     @Mapping(target = "delete", ignore = true)
     FunctionVo toVo(Function function);
 
-    @Mapping(target = "id", expression = "java(mapUuid(functionVo.getId()))")
-    @Mapping(target = "createdBy", ignore = true)
-    @Mapping(target = "updatedBy", ignore = true)
-    @Mapping(target = "createdTime", ignore = true)
-    @Mapping(target = "updatedTime", ignore = true)
-    @Mapping(target = "roleFunctions", ignore = true)
-    Function toEntity(FunctionVo functionVo);
-
     default String mapId(UUID id) {
         return id == null ? null : id.toString();
-    }
-
-    default UUID mapUuid(String id) {
-        return id == null || id.isBlank() ? null : UUID.fromString(id);
     }
 
     @AfterMapping

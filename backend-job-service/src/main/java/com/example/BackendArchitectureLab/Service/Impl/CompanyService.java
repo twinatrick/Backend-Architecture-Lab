@@ -7,8 +7,10 @@ import com.example.BackendArchitectureLab.Dto.Request.CreateCompanyRequest;
 import com.example.BackendArchitectureLab.Dto.Query.CompanySearchQuery;
 import com.example.BackendArchitectureLab.Dto.Request.UpdateCompanyRequest;
 import com.example.BackendArchitectureLab.Entity.Company;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.CompanyMapper;
 import com.example.BackendArchitectureLab.Service.ICompanyService;
+import com.example.BackendArchitectureLab.Util.UuidParseUtil;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
@@ -70,15 +72,6 @@ public class CompanyService implements ICompanyService {
     }
 
     @Override
-    public List<CompanyVo> getAllCompanies() {
-        return cacheExecutor.executeCacheableList("companies", "all", () ->
-                transactionExecutor.executeReadOnly(() -> companyDataAccess.findAll().stream()
-                        .map(companyMapper::toVo)
-                        .toList())
-        );
-    }
-
-    @Override
     @Cacheable(value = "companies", key = "#id", sync = true)
     public CompanyVo getCompanyById(String id) {
         return transactionExecutor.executeReadOnly(() -> {
@@ -87,7 +80,7 @@ public class CompanyService implements ICompanyService {
                 throw new IllegalArgumentException("ID must not be null");
             }
             Company company = companyDataAccess.findById(uuid)
-                    .orElseThrow(() -> new IllegalArgumentException("Company not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
             return companyMapper.toVo(company);
         });
     }
@@ -109,16 +102,16 @@ public class CompanyService implements ICompanyService {
     @Override
     @Transactional
     @Caching(evict = {
-        @CacheEvict(value = "companies", key = "#request.id"),
-        @CacheEvict(value = "companies", key = "#request.id.toString()"),
+        @CacheEvict(value = "companies", key = "#id"),
+        @CacheEvict(value = "companies", key = "#id.toString()"),
         @CacheEvict(value = "companies", key = "'all'")
     })
-    public CompanyVo updateCompany(UpdateCompanyRequest request) {
-        if (request.getId() == null) {
+    public CompanyVo updateCompany(UUID id, UpdateCompanyRequest request) {
+        if (id == null) {
             throw new IllegalArgumentException("ID must not be null");
         }
-        Company company = companyDataAccess.findById(request.getId())
-                .orElseThrow(() -> new IllegalArgumentException("Company not found"));
+        Company company = companyDataAccess.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
         if (request.getName() != null) {
             company.setName(request.getName());
         }
@@ -148,7 +141,7 @@ public class CompanyService implements ICompanyService {
             throw new IllegalArgumentException("ID must not be null");
         }
         if (!companyDataAccess.existsById(uuid)) {
-            throw new IllegalArgumentException("Company not found");
+            throw new ResourceNotFoundException("Company not found");
         }
         companyDataAccess.deleteById(uuid);
     }
@@ -244,6 +237,6 @@ public class CompanyService implements ICompanyService {
     }
 
     private UUID mapUuid(String id) {
-        return id == null || id.isBlank() ? null : UUID.fromString(id);
+        return UuidParseUtil.parseNonBlank(id);
     }
 }

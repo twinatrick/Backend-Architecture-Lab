@@ -91,6 +91,11 @@ public class DiscordGfSessionDataAccessImpl implements IDiscordGfSessionDataAcce
     }
 
     @Override
+    public long count() {
+        return discordGfSessionRepository.count();
+    }
+
+    @Override
     public void delete(DiscordGfSession session) {
         discordGfSessionRepository.delete(session);
     }

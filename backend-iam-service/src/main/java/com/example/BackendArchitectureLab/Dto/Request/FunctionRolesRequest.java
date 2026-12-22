@@ -1,0 +1,23 @@
+package com.example.BackendArchitectureLab.Dto.Request;
+
+import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiDto;
+import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiField;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.util.List;
+import java.util.UUID;
+
+@Getter
+@Setter
+@NoArgsConstructor
+@ApiDto(description = "功能關聯角色清單請求")
+public class FunctionRolesRequest {
+
+    @NotEmpty(message = "角色 UUID 清單不得為空")
+    @ApiField(description = "目標角色 UUID 清單", example = "[\"4e28569a-055e-459e-acd7-d76f014fd801\"]", required = true)
+    private List<@NotNull(message = "角色 UUID 不得為空值") UUID> roleIds;
+}

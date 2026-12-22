@@ -11,7 +11,9 @@ from contextlib import asynccontextmanager
 import httpx
 import uvicorn
 from fastapi import FastAPI
+from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 try:
     from nacos import NacosClient
@@ -28,6 +30,7 @@ from config import settings
 from routers import chat
 from routers import stt
 from routers import tts
+from services.stt_exceptions import SttError
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +56,15 @@ app.add_middleware(
 app.include_router(stt.router)
 app.include_router(tts.router)
 app.include_router(chat.router)
+
+
+@app.exception_handler(SttError)
+async def handle_stt_error(_request: Request, exc: SttError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": exc.error_code, "message": exc.message},
+        headers={"X-Sidecar-Error-Code": exc.error_code},
+    )
 
 
 @app.get("/health")

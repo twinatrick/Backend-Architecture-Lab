@@ -3,3 +3,5 @@ databaseChangeLog:
       file: db/changelog/db.changelog-0001-baseline-alert-service.yaml
   - include:
       file: db/changelog/changes/db.changelog-0002-add-performance-indexes.yaml
+  - include:
+      file: db/changelog/changes/db.changelog-0003-operational-incident-inbox.yaml

@@ -70,7 +70,7 @@ public class PersonalProjectController {
         return ResponseType.Success(skills, "個人專案技能查詢成功");
     }
 
-    @PostMapping("/{projectId}/skill/bind")
+    @PostMapping("/{projectId}/skills")
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "綁定個人專案技能", description = "綁定技能到可操作的個人專案。管理員指定專案雖不可修改主資料，但可修改綁定關係。每個專案技能綁定只能選擇一個等級。")
     public ResponseType<String> bindPersonalProjectSkill(

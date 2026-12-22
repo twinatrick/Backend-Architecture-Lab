@@ -1,19 +1,18 @@
 package com.example.BackendArchitectureLab.Controller;
 
-import com.example.BackendArchitectureLab.Annotation.Ignore;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiBody;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
-import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequest;
+import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationAuth;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationOk;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiQuery;
 import com.example.BackendArchitectureLab.Annotation.RequirePermission;
+import com.example.BackendArchitectureLab.Dto.Query.AquarkAverageQuery;
+import com.example.BackendArchitectureLab.Dto.Query.AquarkDataSearchQuery;
 import com.example.BackendArchitectureLab.Service.IAquarkDataQueryService;
 import com.example.BackendArchitectureLab.Vo.AquarkUse.AquarkDataRaw;
 import com.example.BackendArchitectureLab.Vo.AquarkUse.AverageAquark;
-import com.example.BackendArchitectureLab.Vo.AquarkUse.TimeRange;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
-import com.example.BackendArchitectureLab.Dto.Query.AquarkDataSearchQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
@@ -47,17 +46,17 @@ public class AquarkDataController {
         return aquarkDataQueryService.streamAquarkDataChunked(chunkSize);
     }
 
-    @GetMapping("/getColumnNameList")
+    @GetMapping("/columns")
     @RequirePermission("View")
     @ApiOperationOk(summary = "取得欄位名稱", description = "取得可用的 Aquark 資料欄位名稱。")
-    public ResponseType<List<String>> getColumnNameList() {
+    public ResponseType<List<String>> getColumns() {
         return new ResponseType<>(aquarkDataQueryService.getColumnNameList());
     }
 
-    @Ignore
-    @PostMapping("/getAverage")
-    @ApiOperationBadRequest(summary = "取得 Aquark 平均資料", description = "取得時間區間內 Aquark 資料的平均值。")
-    public ResponseType<List<AverageAquark>> getAverage(@ApiBody(description = "時間區間查詢條件") TimeRange time) {
-        return new ResponseType<>(aquarkDataQueryService.getAverageAquark(time.getStart(), time.getEnd()));
+    @PostMapping("/averages")
+    @RequirePermission("View")
+    @ApiOperationAuth(summary = "取得 Aquark 平均資料", description = "取得時間區間內 Aquark 資料的平均值。")
+    public ResponseType<List<AverageAquark>> getAverages(@ApiBody(description = "時間區間查詢條件") AquarkAverageQuery query) {
+        return new ResponseType<>(aquarkDataQueryService.getAverageAquark(query.getStart(), query.getEnd()));
     }
 }

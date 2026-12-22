@@ -39,7 +39,7 @@
 | `test-iam` | users/search, role/search, function/search | IAM + Gateway | 50 / 200 / 500 |
 | `test-competency` | skill/search, project/search, skill/personal/add | IAM + Competency + Gateway | 50 / 200 / 500 |
 | `test-job` | company/search, job-posting/search, bindings/job | IAM + Job + Gateway | 50 / 200 / 500 |
-| `test-alert` | aquarkData/search, aquarkData/getColumnNameList, cache-stats | IAM + Alert + Gateway | 50 / 200 / 500 |
+| `test-alert` | aquarkData/search, aquarkData/columns, cache-stats | IAM + Alert + Gateway | 50 / 200 / 500 |
 | `test-external` | external/config/search, external/usage/summary | IAM + External + Gateway | 50 / 200 / 500 |
 | `test-suite` | 5 大服務綜合加權全鏈路 | 全部服務 + Gateway | 50 / 200 / 500 |
 

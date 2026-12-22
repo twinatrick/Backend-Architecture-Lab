@@ -3,6 +3,7 @@ package com.example.BackendArchitectureLab.Controller;
 import com.example.BackendArchitectureLab.Vo.AudioRecognizeVo;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Service.ILearnService;
+import com.example.BackendArchitectureLab.Exception.AppException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,15 +52,14 @@ class LearnControllerTest {
     }
 
     @Test
-    @DisplayName("空白檔案應回傳失敗 ResponseType")
+    @DisplayName("空白檔案應拋出 HTTP 400 輸入例外且不呼叫服務")
     void shouldReturnFailForEmptyFile() {
         MockMultipartFile emptyFile = new MockMultipartFile("file", "empty.mp3", MediaType.APPLICATION_OCTET_STREAM_VALUE, new byte[0]);
 
-        ResponseType<AudioRecognizeVo> result = controller.recognizeAudio("zh", "pinyin", emptyFile);
-
-        assertNotNull(result);
-        assertEquals(400, result.getCode());
-        assertNull(result.getData());
+        AppException exception = assertThrows(AppException.class,
+                () -> controller.recognizeAudio("zh", "pinyin", emptyFile));
+        assertEquals(400, exception.getHttpStatus());
+        verifyNoInteractions(learnService);
     }
 
     @Test

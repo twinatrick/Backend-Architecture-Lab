@@ -1,6 +1,7 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.DataAccess.IFunctionDataAccess;
+import com.example.BackendArchitectureLab.Dto.Request.BatchFunctionChildItem;
 import com.example.BackendArchitectureLab.Entity.Function;
 import com.example.BackendArchitectureLab.Mapper.FunctionMapper;
 import com.example.BackendArchitectureLab.Service.IFunctionHierarchyService;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -26,34 +28,51 @@ public class FunctionHierarchyService implements IFunctionHierarchyService {
     @Transactional
     @Override
     @CacheEvict(value = "functions", allEntries = true)
-    public List<FunctionVo> saveFunctionNewChild(List<FunctionVo> function) {
-        // 新增子功能無法精確反推 key，保留全量清除
-        Date date= new Date();
+    public List<FunctionVo> saveFunctionNewChild(List<BatchFunctionChildItem> items) {
+        Date date = new Date();
         Sort sort = Sort.by(Sort.Direction.ASC, "sort");
-        if (function.isEmpty()) {
+        if (items == null || items.isEmpty()) {
             return functionDataAccess.findAll(sort).stream().map(functionMapper::toVo).toList();
         }
-        List<String> GrandParentId = function.stream().map(
-                FunctionVo::getGrandParentId
-        ).toList();
-        List<Function> saveNext = (GrandParentId.isEmpty()) ? new ArrayList<>() : functionDataAccess.findAllByGrandParentId(GrandParentId);
-        List<Function> saveFunction = new ArrayList<>();
-        for (FunctionVo functionVo : function) {
-            for (Function f : saveNext) {
-                if (f.getName().equals(functionVo.getParentName()) && f.getType() == 2 && f.getParent().equals(functionVo.getGrandParentId())) {
-                    functionVo.setParent(f.getId().toString());
+        List<String> grandParentIds = items.stream()
+                .filter(Objects::nonNull)
+                .map(BatchFunctionChildItem::getGrandParentId)
+                .filter(Objects::nonNull)
+                .toList();
+        List<Function> candidateParents = grandParentIds.isEmpty()
+                ? new ArrayList<>()
+                : functionDataAccess.findAllByGrandParentId(grandParentIds);
+
+        List<Function> saveFunctions = new ArrayList<>();
+        for (BatchFunctionChildItem item : items) {
+            if (item == null) {
+                continue;
+            }
+            if (item.getName() == null || item.getName().isBlank()) {
+                throw new IllegalArgumentException("Name must not be null");
+            }
+            String resolvedParent = item.getParent() != null ? item.getParent() : "";
+            for (Function parent : candidateParents) {
+                if (Objects.equals(parent.getName(), item.getParentName())
+                        && Integer.valueOf(2).equals(parent.getType())
+                        && Objects.equals(parent.getParent(), item.getGrandParentId())
+                        && parent.getId() != null) {
+                    resolvedParent = parent.getId().toString();
                     break;
                 }
             }
-            Function temp = functionMapper.toEntity(functionVo);
+            Function temp = new Function();
+            temp.setName(item.getName());
+            temp.setParent(resolvedParent);
+            temp.setSort(item.getSort());
             temp.setType(3);
-            saveFunction.add(temp);
+            saveFunctions.add(temp);
         }
 
-        if (!saveFunction.isEmpty()) {
-            functionDataAccess.saveAll(saveFunction);
+        if (!saveFunctions.isEmpty()) {
+            functionDataAccess.saveAll(saveFunctions);
         }
-        log.debug("GrandParentId.size={}", GrandParentId.size());
+        log.debug("grandParentIds.size={}", grandParentIds.size());
         log.debug("saveFunctionNewChildTime={}s", (new Date().getTime() - date.getTime()) / 1000);
         return functionDataAccess.findAll(sort).stream().map(functionMapper::toVo).toList();
     }

@@ -7,6 +7,4 @@ import org.mapstruct.Mapper;
 @Mapper(componentModel = "spring")
 public interface SkillMapper {
     SkillVo toVo(Skill skill);
-
-    Skill toEntity(SkillVo skillVo);
 }

@@ -11,6 +11,7 @@ import com.example.BackendArchitectureLab.Repository.MealLineBindingRepository;
 import com.example.BackendArchitectureLab.Repository.MealLineEventDedupRepository;
 import com.example.BackendArchitectureLab.Repository.MealLineNotificationOutboxRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
@@ -91,10 +92,19 @@ public class MealLineDataAccess {
         return outboxRepository.findByDedupKey(dedupKey);
     }
 
+    public Optional<MealLineNotificationOutbox> findOutboxById(UUID id) {
+        return outboxRepository.findById(id);
+    }
+
     public List<MealLineNotificationOutbox> findDueOutbox(Date now) {
         List<String> statuses = List.of("PENDING", "FAILED");
         return outboxRepository.findTop20ByStatusInAndNextAttemptAtLessThanEqualOrderByNextAttemptAtAsc(
                 statuses, now);
+    }
+
+    public List<MealLineNotificationOutbox> findClaimableOutbox(Date now, int batchSize) {
+        int safeBatchSize = Math.max(1, Math.min(batchSize, 100));
+        return outboxRepository.findClaimableOutbox(now, PageRequest.of(0, safeBatchSize));
     }
 
     public MealLineNotificationOutbox saveOutbox(MealLineNotificationOutbox outbox) {

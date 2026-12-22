@@ -26,12 +26,15 @@ public class GatewayErrorHandler implements WebExceptionHandler {
 
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
+        if (exchange.getResponse().isCommitted()) {
+            return Mono.error(ex);
+        }
         if (isConnectionRefused(ex)) {
             log.warn("上游服務無法連接: {}", ex.getMessage());
-            exchange.getResponse().setStatusCode(HttpStatus.NOT_FOUND);
+            exchange.getResponse().setStatusCode(HttpStatus.BAD_GATEWAY);
             exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
 
-            ResponseType<Void> body = ResponseType.Fail("SERVICE_NOT_FOUND", "目標服務無法連接", 404);
+            ResponseType<Void> body = ResponseType.Fail("UPSTREAM_UNAVAILABLE", "目標服務無法連接", 502);
             try {
                 byte[] bytes = objectMapper.writeValueAsBytes(body);
                 return exchange.getResponse()
@@ -41,7 +44,7 @@ public class GatewayErrorHandler implements WebExceptionHandler {
             }
         }
 
-        return Mono.empty();
+        return Mono.error(ex);
     }
 
     private boolean isConnectionRefused(Throwable ex) {
@@ -54,10 +57,6 @@ public class GatewayErrorHandler implements WebExceptionHandler {
             if (cause instanceof ConnectException) {
                 return true;
             }
-        }
-        String msg = ex.getMessage();
-        if (msg != null && msg.contains("Connection refused")) {
-            return true;
         }
         return false;
     }

@@ -7,6 +7,7 @@ import com.example.BackendArchitectureLab.Vo.CompanyVo;
 import com.example.BackendArchitectureLab.Dto.Request.CreateCompanyRequest;
 import com.example.BackendArchitectureLab.Dto.Request.UpdateCompanyRequest;
 import com.example.BackendArchitectureLab.Entity.Company;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import org.junit.jupiter.api.BeforeEach;
@@ -113,16 +114,6 @@ class CompanyServiceTest {
     }
 
     @Test
-    void testGetAllCompanies() {
-        when(companyDataAccess.findAll()).thenReturn(List.of(testCompany));
-
-        List<CompanyVo> result = companyService.getAllCompanies();
-
-        assertEquals(1, result.size());
-        verify(companyDataAccess).findAll();
-    }
-
-    @Test
     void testGetCompanyById_Success() {
         when(companyDataAccess.findById(testId)).thenReturn(Optional.of(testCompany));
 
@@ -137,7 +128,7 @@ class CompanyServiceTest {
     void testGetCompanyById_NotFound_ThrowsException() {
         when(companyDataAccess.findById(testId)).thenReturn(Optional.empty());
 
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
+        Exception exception = assertThrows(ResourceNotFoundException.class, () -> {
             companyService.getCompanyById(testId.toString());
         });
 
@@ -147,13 +138,12 @@ class CompanyServiceTest {
     @Test
     void testUpdateCompany_Success() {
         UpdateCompanyRequest request = new UpdateCompanyRequest();
-        request.setId(testId);
         request.setName("Updated Company");
 
         when(companyDataAccess.findById(testId)).thenReturn(Optional.of(testCompany));
         when(companyDataAccess.save(any(Company.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        CompanyVo result = companyService.updateCompany(request);
+        CompanyVo result = companyService.updateCompany(testId, request);
 
         assertNotNull(result);
         assertEquals("Updated Company", result.getName());
@@ -164,12 +154,11 @@ class CompanyServiceTest {
     @Test
     void testUpdateCompany_NotFound_ThrowsException() {
         UpdateCompanyRequest request = new UpdateCompanyRequest();
-        request.setId(testId);
 
         when(companyDataAccess.findById(testId)).thenReturn(Optional.empty());
 
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
-            companyService.updateCompany(request);
+        Exception exception = assertThrows(ResourceNotFoundException.class, () -> {
+            companyService.updateCompany(testId, request);
         });
 
         assertEquals("Company not found", exception.getMessage());
@@ -190,7 +179,7 @@ class CompanyServiceTest {
     void testDeleteCompany_NotFound_ThrowsException() {
         when(companyDataAccess.existsById(testId)).thenReturn(false);
 
-        Exception exception = assertThrows(IllegalArgumentException.class, () -> {
+        Exception exception = assertThrows(ResourceNotFoundException.class, () -> {
             companyService.deleteCompany(testId.toString());
         });
 

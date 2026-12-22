@@ -84,18 +84,21 @@ class DiscordManagementControllerTest {
     }
 
     @Test
-    @DisplayName("getSessionMessages 應正確呼叫 service 並回傳 200")
+    @DisplayName("getSessionMessages 應正確呼叫 service 並回傳 200 分頁結果")
     void getSessionMessages_ShouldReturnOk() {
         UUID id = UUID.randomUUID();
-        List<DiscordGfMessageVo> list = List.of(new DiscordGfMessageVo());
-        when(discordManagementService.getSessionMessages(id)).thenReturn(list);
+        PageResult<DiscordGfMessageVo> pageResult = PageResult.of(
+                new PageImpl<>(List.of(new DiscordGfMessageVo()), PageRequest.of(0, 50), 1),
+                List.of(new DiscordGfMessageVo())
+        );
+        when(discordManagementService.getSessionMessages(id, 0, 50)).thenReturn(pageResult);
 
-        ResponseType<List<DiscordGfMessageVo>> response = controller.getSessionMessages(id);
+        ResponseType<PageResult<DiscordGfMessageVo>> response = controller.getSessionMessages(id, 0, 50);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
-        assertEquals(1, response.getData().size());
-        verify(discordManagementService).getSessionMessages(id);
+        assertEquals(1, response.getData().getContent().size());
+        verify(discordManagementService).getSessionMessages(id, 0, 50);
     }
 
     @Test

@@ -85,18 +85,6 @@ class FunctionQueryServiceTest {
         testFunction.setId(testId);
         testFunction.setName("Test Function");
 
-        when(functionMapper.toEntity(any(FunctionVo.class))).thenAnswer(invocation -> {
-            FunctionVo vo = invocation.getArgument(0);
-            Function function = new Function();
-            if (vo.getId() != null && !vo.getId().isEmpty()) {
-                function.setId(UUID.fromString(vo.getId()));
-            }
-            function.setName(vo.getName());
-            function.setParent(vo.getParent());
-            function.setSort(vo.getSort());
-            function.setType(vo.getType());
-            return function;
-        });
         when(functionMapper.toVo(any(Function.class))).thenAnswer(invocation -> {
             Function function = invocation.getArgument(0);
             FunctionVo vo = new FunctionVo();

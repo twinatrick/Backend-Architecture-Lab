@@ -14,6 +14,6 @@ public interface AlertCheckLimitRepository extends JpaRepository<AlertCheckLimit
         List<AlertCheckLimit> findAlertCheckLimitByTableNameAndColumnName(
                 String tableName, String columnName);
 
-
+        List<AlertCheckLimit> findByTableName(String tableName);
 
 }

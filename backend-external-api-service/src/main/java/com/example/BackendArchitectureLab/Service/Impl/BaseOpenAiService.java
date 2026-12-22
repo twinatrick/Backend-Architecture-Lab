@@ -1,7 +1,9 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
-import com.example.BackendArchitectureLab.Vo.AiJobPostingVo;
 import com.example.BackendArchitectureLab.Service.IAiService;
+import com.example.BackendArchitectureLab.Util.AiAttemptDeadlineContext;
+import com.example.BackendArchitectureLab.Util.JobPostingAiCodec;
+import com.example.BackendArchitectureLab.Vo.AiJobPostingVo;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -9,32 +11,21 @@ import com.google.gson.JsonObject;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 
 @Slf4j
 public abstract class BaseOpenAiService implements IAiService {
 
-    protected static final int MAX_RETRIES = 2;
-
-    private static final String SYSTEM_INSTRUCTION = "你是一個專業的職缺分析助手，請嚴格遵守以下規則：\n" +
-            "1. 只回傳純 JSON 陣列，不可包含 Markdown 程式碼區塊、說明文字或任何前綴後綴。\n" +
-            "2. 每個職缺物件必須包含以下英文欄位：\n" +
-            "   - title（職缺名稱）\n" +
-            "   - url（職缺網址，無則空字串）\n" +
-            "   - description（職缺描述）\n" +
-            "   - requirements（需求條件）\n" +
-            "   - responsibilities（工作職責）\n" +
-            "   - salaryRange（薪資範圍，無則「面議」）\n" +
-            "3. 若完全找不到任何職缺，請回傳 []\n" +
-            "4. 所有欄位內容請以繁體中文填寫。\n" +
-            "5. 範例：[{\"title\":\"軟體工程師\",\"url\":\"https://...\",\"description\":\"開發後端服務\",\"requirements\":\"熟悉Java\",\"responsibilities\":\"API開發\",\"salaryRange\":\"面議\"}]";
+    protected static final int MAX_FORMAT_RETRIES = 1;
+    private static final Duration MIN_FORMAT_RETRY_BUDGET = Duration.ofSeconds(5);
 
     protected abstract RestTemplate getRestTemplate();
     protected abstract Gson getGson();
@@ -44,63 +35,59 @@ public abstract class BaseOpenAiService implements IAiService {
 
     @Override
     public List<AiJobPostingVo> analyzeJobPostings(String companyName, String htmlContent) {
-        String truncatedHtml = htmlContent.length() > 60000
-                ? htmlContent.substring(0, 60000)
-                : htmlContent;
+        String key = getApiKey();
+        if (key == null || key.isBlank()) {
+            throw HttpClientErrorException.create(
+                    HttpStatus.UNAUTHORIZED,
+                    getModelName() + " API key not configured",
+                    HttpHeaders.EMPTY,
+                    new byte[0],
+                    StandardCharsets.UTF_8);
+        }
 
-        String userPrompt = """
-                公司名稱: %s
-
-                HTML 內容:
-                %s
-                """.formatted(companyName, truncatedHtml);
-
+        String userPrompt = JobPostingAiCodec.buildUserPrompt(companyName, htmlContent);
         String previousResponse = null;
 
-        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-            try {
-                String requestBody;
-                if (attempt == 0) {
-                    requestBody = buildRequestBody(userPrompt);
-                } else {
-                    String modelResponse = extractTextFromRawResponse(previousResponse);
-                    String correction = "回傳格式不符。只回傳純 JSON 陣列，每個物件須含 title, url, description, requirements, responsibilities, salaryRange，不可加 Markdown 或說明文字。";
-                    requestBody = buildRetryRequestBody(userPrompt, modelResponse, correction);
-                }
-
-                HttpHeaders headers = new HttpHeaders();
-                headers.setContentType(MediaType.APPLICATION_JSON);
-                headers.setBearerAuth(getApiKey());
-
-                HttpEntity<String> request = new HttpEntity<>(requestBody, headers);
-
-                log.info("Calling {} API for company: {} (attempt {}/{})", getModelName(), companyName, attempt + 1, MAX_RETRIES + 1);
-
-                String response = getRestTemplate().postForObject(getApiUrl(), request, String.class);
-
-                if (response == null) {
-                    log.warn("{} API returned null response for company: {} (attempt {})", getModelName(), companyName, attempt + 1);
-                    continue;
-                }
-
-                previousResponse = response;
-                List<AiJobPostingVo> result = parseResponse(response);
-
-                if (isValidJobList(result)) return result;
-                log.warn("{} response format invalid for company: {} (attempt {})", getModelName(), companyName, attempt + 1);
-
-            } catch (Exception e) {
-                if (e instanceof HttpStatusCodeException) {
-                    int status = ((HttpStatusCodeException) e).getStatusCode().value();
-                    if (status == 429) {
-                        log.warn("{} API token不足 (429 Too Many Requests) for company: {}", getModelName(), companyName);
-                        return List.of();
-                    }
-                }
-                log.error("Failed to call {} API for company: {} (attempt {})", getModelName(), companyName, attempt + 1);
+        for (int attempt = 0; attempt <= MAX_FORMAT_RETRIES; attempt++) {
+            if (attempt > 0 && !AiAttemptDeadlineContext.hasRemainingAtLeast(MIN_FORMAT_RETRY_BUDGET)) {
+                log.warn("{} 剩餘時間預算不足，略過格式修正重試: company={}", getModelName(), companyName);
+                break;
             }
+
+            String requestBody = attempt == 0
+                    ? buildRequestBody(userPrompt)
+                    : buildRetryRequestBody(
+                            userPrompt,
+                            extractTextFromRawResponse(previousResponse),
+                            JobPostingAiCodec.FORMAT_CORRECTION_PROMPT);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(key);
+
+            HttpEntity<String> request = new HttpEntity<>(requestBody, headers);
+            log.info("呼叫 {} API 分析職缺: company={} (attempt {}/{})",
+                    getModelName(), companyName, attempt + 1, MAX_FORMAT_RETRIES + 1);
+
+            String response = executePost(request);
+            if (response == null || response.isBlank()) {
+                log.warn("{} 回傳空白回應: company={}", getModelName(), companyName);
+                return List.of();
+            }
+
+            previousResponse = response;
+            List<AiJobPostingVo> result = parseResponse(response);
+            if (JobPostingAiCodec.isValidJobList(result)) {
+                return result;
+            }
+            log.warn("{} 回應格式不符 JSON 職缺陣列規範: company={} (attempt {})",
+                    getModelName(), companyName, attempt + 1);
         }
         return List.of();
+    }
+
+    private String executePost(HttpEntity<String> request) throws RestClientException {
+        return getRestTemplate().postForObject(getApiUrl(), request, String.class);
     }
 
     protected String buildRequestBody(String prompt) {
@@ -108,21 +95,12 @@ public abstract class BaseOpenAiService implements IAiService {
         requestBody.addProperty("model", getModelName());
 
         JsonArray messages = new JsonArray();
-
-        JsonObject systemMessage = new JsonObject();
-        systemMessage.addProperty("role", "system");
-        systemMessage.addProperty("content", SYSTEM_INSTRUCTION);
-        messages.add(systemMessage);
-
-        JsonObject userMessage = new JsonObject();
-        userMessage.addProperty("role", "user");
-        userMessage.addProperty("content", prompt);
-        messages.add(userMessage);
+        messages.add(buildMessage("system", JobPostingAiCodec.SYSTEM_INSTRUCTION));
+        messages.add(buildMessage("user", prompt));
 
         requestBody.add("messages", messages);
         requestBody.addProperty("temperature", 0.1);
         requestBody.addProperty("max_tokens", 8192);
-
         return getGson().toJson(requestBody);
     }
 
@@ -131,56 +109,39 @@ public abstract class BaseOpenAiService implements IAiService {
         requestBody.addProperty("model", getModelName());
 
         JsonArray messages = new JsonArray();
-
-        JsonObject systemMessage = new JsonObject();
-        systemMessage.addProperty("role", "system");
-        systemMessage.addProperty("content", SYSTEM_INSTRUCTION);
-        messages.add(systemMessage);
-
-        JsonObject userMessage = new JsonObject();
-        userMessage.addProperty("role", "user");
-        userMessage.addProperty("content", prompt);
-        messages.add(userMessage);
-
-        JsonObject assistantMessage = new JsonObject();
-        assistantMessage.addProperty("role", "assistant");
-        assistantMessage.addProperty("content", modelResponse);
-        messages.add(assistantMessage);
-
-        JsonObject correctionMessage = new JsonObject();
-        correctionMessage.addProperty("role", "user");
-        correctionMessage.addProperty("content", correction);
-        messages.add(correctionMessage);
+        messages.add(buildMessage("system", JobPostingAiCodec.SYSTEM_INSTRUCTION));
+        messages.add(buildMessage("user", prompt));
+        messages.add(buildMessage("assistant", modelResponse));
+        messages.add(buildMessage("user", correction));
 
         requestBody.add("messages", messages);
         requestBody.addProperty("temperature", 0.1);
         requestBody.addProperty("max_tokens", 8192);
-
         return getGson().toJson(requestBody);
     }
 
-    private boolean isValidJobList(List<AiJobPostingVo> jobs) {
-        if (jobs == null || jobs.isEmpty()) return false;
-        for (AiJobPostingVo job : jobs) {
-            if (job.getTitle() == null || job.getTitle().isBlank()) return false;
-            if (job.getDescription() == null || job.getDescription().isBlank()) return false;
-        }
-        return true;
+    private JsonObject buildMessage(String role, String content) {
+        JsonObject msg = new JsonObject();
+        msg.addProperty("role", role);
+        msg.addProperty("content", content);
+        return msg;
     }
 
     private String extractTextFromRawResponse(String rawResponse) {
         try {
             JsonObject obj = getGson().fromJson(rawResponse, JsonObject.class);
             JsonArray choices = obj.getAsJsonArray("choices");
-            if (choices != null && choices.size() > 0) {
+            if (choices != null && !choices.isEmpty()) {
                 JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
                 if (message != null) {
                     JsonElement content = message.get("content");
-                    if (content != null) return content.getAsString();
+                    if (content != null && !content.isJsonNull()) {
+                        return content.getAsString();
+                    }
                 }
             }
         } catch (Exception e) {
-            log.warn("Failed to extract text from {} raw response", getModelName());
+            log.warn("無法從 {} 原始回應擷取文字內容", getModelName());
         }
         return rawResponse;
     }
@@ -189,57 +150,24 @@ public abstract class BaseOpenAiService implements IAiService {
         try {
             JsonObject responseObj = getGson().fromJson(response, JsonObject.class);
             JsonArray choices = responseObj.getAsJsonArray("choices");
-            if (choices == null || choices.size() == 0) {
+            if (choices == null || choices.isEmpty()) {
                 log.warn("No choices found in {} response", getModelName());
                 return List.of();
             }
 
             JsonObject firstChoice = choices.get(0).getAsJsonObject();
             JsonObject message = firstChoice.getAsJsonObject("message");
-            if (message == null) {
-                log.warn("No message found in {} response choice", getModelName());
+            if (message == null || message.get("content") == null || message.get("content").isJsonNull()) {
+                log.warn("No message content found in {} response choice", getModelName());
                 return List.of();
             }
 
             String text = message.get("content").getAsString();
-
-            int start = text.indexOf('[');
-            int end = text.lastIndexOf(']');
-            if (start == -1 || end == -1 || end <= start) {
-                log.warn("No JSON array found in {} response text: {}", getModelName(), text);
-                return List.of();
+            List<AiJobPostingVo> parsed = JobPostingAiCodec.parseJobArrayFromText(getGson(), text);
+            if (parsed.isEmpty()) {
+                log.warn("No JSON array found in {} response text", getModelName());
             }
-
-            String jsonArray = text.substring(start, end + 1);
-            JsonArray jobs = getGson().fromJson(jsonArray, JsonArray.class);
-
-            List<AiJobPostingVo> result = new ArrayList<>();
-            for (JsonElement jobElement : jobs) {
-                JsonObject jobObj = jobElement.getAsJsonObject();
-                AiJobPostingVo vo = new AiJobPostingVo();
-                
-                JsonElement title = jobObj.get("title");
-                vo.setTitle(title != null && !title.isJsonNull() ? title.getAsString() : "");
-                
-                JsonElement url = jobObj.get("url");
-                vo.setUrl(url != null && !url.isJsonNull() ? url.getAsString() : "");
-                
-                JsonElement description = jobObj.get("description");
-                vo.setDescription(description != null && !description.isJsonNull() ? description.getAsString() : "");
-                
-                JsonElement requirements = jobObj.get("requirements");
-                vo.setRequirements(requirements != null && !requirements.isJsonNull() ? requirements.getAsString() : "");
-                
-                JsonElement responsibilities = jobObj.get("responsibilities");
-                vo.setResponsibilities(responsibilities != null && !responsibilities.isJsonNull() ? responsibilities.getAsString() : "");
-                
-                JsonElement salaryRange = jobObj.get("salaryRange");
-                vo.setSalaryRange(salaryRange != null && !salaryRange.isJsonNull() ? salaryRange.getAsString() : "");
-                
-                result.add(vo);
-            }
-
-            return result;
+            return parsed;
         } catch (Exception e) {
             log.error("Failed to parse {} response", getModelName());
             return List.of();

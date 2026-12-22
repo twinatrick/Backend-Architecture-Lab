@@ -43,39 +43,58 @@ RULE_SELF_INVOCATION_BYPASS = (
 RULE_CIRCULAR_DEPENDENCY = "開發規範 §5.10 有向無環依賴圖（嚴禁環形依賴 DAG）規範"
 RULE_SPRING_CIRCULAR_REF_CONFIG = "開發規範 §1.4/§5.10 嚴禁開啟 allow-circular-references 規範"
 RULE_JPA_CHILD_CASCADE = "開發規範 §5.10.1 JPA 實體單向級聯規範（禁止 @ManyToOne 反向 Cascade REMOVE/ALL）"
+RULE_EXTERNAL_HTTP_TIMEOUT = "開發規範 §9.3 外部 HTTP 客戶端與跨服務呼叫逾時預算規範"
+RULE_UNBOUNDED_SERVICE_QUERY = (
+    "開發規範 §3.3/§5 禁止 Service 層無界全表查詢、findAll().size() 與記憶體截取規範"
+)
 
 PENDING_DUAL_RAIL_MIGRATION = frozenset()
 
-NON_AGGREGATE_CONTROLLERS = frozenset({
-    "AuthController",
-    "GatewayFallbackController",
-    "OpenApiAggregatorController",
-    "CacheStatsController",
-    "LineWebhookController",
-    "UserInternalController",
-    "PermissionInternalController",
-    "AiInternalController",
-    "SttController",
-    "LearnController",
-    "AiStreamController",
-    "VoiceUploadController",
-    "TtsRefAudioController",
-    "UserJobBindingController",
-    "UserBindingController",
-    "ProjectManagementController",
-    "ProjectAdminController",
-    "PersonalSkillController",
-    "PersonalProjectController",
-    "SkillLevelController",
-    "DiaryController",
-    "UsageController",
-    "VoiceDiaryController",
-    "UsageLogController",
-})
+NON_AGGREGATE_CONTROLLER_REASONS: dict[str, str] = {
+    "AuthController": "登入／註冊／權杖刷新認證命令入口，非持久化聚合根清單。",
+    "GatewayFallbackController": "Gateway 斷路器降級回應入口，無資料表查詢。",
+    "OpenApiAggregatorController": "OpenAPI 文件聚合端點，僅彙整固定微服務規格清單。",
+    "CacheStatsController": "記憶體快取指標快照端點，固定鍵集觀測，非資料庫無界表。",
+    "LineWebhookController": "LINE 平台 Webhook 事件接收器，非資源查詢端點。",
+    "UserInternalController": "內部微服務單筆使用者存在性／信箱查詢端點。",
+    "PermissionInternalController": "內部微服務單一使用者權限驗證與權限碼查詢端點。",
+    "AiInternalController": "內部微服務批次職缺 AI 分析命令端點。",
+    "OperationalIncidentInternalController": (
+        "內部微服務維運失敗事件寫入回報端點（清單由 OperationalIncidentController 提供）。"
+    ),
+    "SttController": "語音轉文字推論命令端點，無持久化清單查詢。",
+    "LearnController": "語言學習音訊辨識命令端點，無持久化清單查詢。",
+    "AiStreamController": "AI 對話即時 SSE 推論串流端點，非聚合根清單。",
+    "AiController": "同步推論命令門面，未提供持久化聚合根清單；新增清單能力時須重新檢視。",
+    "VoiceUploadController": "語音上傳與單筆翻譯命令／單筆查詢端點。",
+    "TtsRefAudioController": "參考聲紋上傳命令端點，無清單查詢。",
+    "UserJobBindingController": "個人職缺單筆綁定／解綁關聯命令端點（清單由 UserJobLinkController 提供）。",
+    "UserBindingController": "使用者技能關聯重綁命令與單一使用者綁定檢視端點。",
+    "ProjectManagementController": "專案技能單筆綁定命令端點（清單由 ProjectController 提供）。",
+    "ProjectAdminController": "管理端關聯覆蓋重綁命令與單一專案成員技能檢視端點。",
+    "PersonalSkillController": "個人技能命令與本人有限技能綁定端點（全域清單由 SkillController 提供）。",
+    "PersonalProjectController": "個人專案命令與本人專案端點（全域清單由 ProjectController 提供）。",
+    "SkillLevelController": "附屬於單一 Skill 聚合根下之有限等級定義子資源端點。",
+}
+NON_AGGREGATE_CONTROLLERS = frozenset(NON_AGGREGATE_CONTROLLER_REASONS)
 
-ALLOWED_STUBS = frozenset({
-    "ExternalSyncServiceImpl.java",
-})
+BOUNDED_DICTIONARY_FINDALL_REASONS: dict[str, str] = {
+    "RoleService.java": "系統角色字典快取載入（有限管理角色集，寫入時主動失效快取）。",
+    "FunctionQueryService.java": "三層權限功能節點樹字典快取載入（固定系統功能樹）。",
+    "FunctionHierarchyService.java": "三層權限功能節點樹重排後回傳完整功能樹字典。",
+    "AlertCheckLimitService.java": "水情欄位告警門檻字典快取載入（固定業務欄位門檻集）。",
+}
+
+ALLOWED_STUB_PATHS: dict[str, dict[str, str]] = {
+    (
+        "backend-competency-service/src/main/java/"
+        "com/example/BackendArchitectureLab/Service/Impl/ExternalSyncServiceImpl.java"
+    ): {
+        "reason": "尚未選定外部職能同步接收端契約，預設 external-sync.enabled=false 停用，避免無契約假造外部 POST。",
+        "review_when": "正式選定外部同步平台與 API 契約並啟用 external-sync.enabled=true 時移除此例外。",
+    },
+}
+ALLOWED_STUBS = frozenset(ALLOWED_STUB_PATHS)
 
 JPA_BUILTIN_METHODS = frozenset({
     "save", "saveAll", "saveAndFlush", "findById", "existsById",

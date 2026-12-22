@@ -20,7 +20,7 @@ public interface IDiscordManagementService {
 
     DiscordGfSessionVo getSessionById(UUID id);
 
-    List<DiscordGfMessageVo> getSessionMessages(UUID id);
+    PageResult<DiscordGfMessageVo> getSessionMessages(UUID id, int page, int size);
 
     DiscordGfSessionVo toggleSessionActive(UUID id);
 

@@ -6,6 +6,8 @@ import com.example.BackendArchitectureLab.Annotation.RequirePermission;
 import com.example.BackendArchitectureLab.Dto.Query.SkillLevelSearchQuery;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Request.BatchIdsRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillLevelRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillLevelRequest;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Service.ISkillService;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
@@ -16,7 +18,6 @@ import com.example.BackendArchitectureLab.Vo.SkillLevelVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -52,8 +53,8 @@ public class SkillLevelController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "新增技能等級", description = "在指定技能下建立一筆等級。")
     public ResponseType<SkillLevelVo> addSkillLevel(
-            @ApiBody(description = "技能等級資料") SkillLevelVo skillLevelVo) {
-        return ResponseType.Success(skillService.addSkillLevel(skillLevelVo), "技能等級新增成功");
+            @ApiBody(description = "技能等級新增請求") CreateSkillLevelRequest request) {
+        return ResponseType.Success(skillService.addSkillLevel(request), "技能等級新增成功");
     }
 
     @GetMapping("/by-skill/{skillId}")
@@ -68,10 +69,9 @@ public class SkillLevelController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "更新技能等級", description = "更新一筆技能等級。")
     public ResponseType<String> updateSkillLevel(
-            @ApiPath(description = "技能等級唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") String id,
-            @ApiBody(description = "技能等級更新資料") SkillLevelVo skillLevelVo) {
-        skillLevelVo.setId(id);
-        skillService.updateSkillLevel(skillLevelVo);
+            @ApiPath(description = "技能等級唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id,
+            @ApiBody(description = "技能等級更新請求") UpdateSkillLevelRequest request) {
+        skillService.updateSkillLevel(id, request);
         return ResponseType.Success("技能等級更新成功");
     }
 
