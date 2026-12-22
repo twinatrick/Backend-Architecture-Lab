@@ -5,6 +5,8 @@ import com.example.BackendArchitectureLab.Vo.AlertCheckLimitVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Dto.Query.AlertCheckLimitSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateAlertCheckLimitRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateAlertCheckLimitRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,39 +38,42 @@ class AlertCheckLimitControllerTest {
     @Test
     @DisplayName("addLimit 應呼叫 Service 並回傳新增結果")
     void testAddLimit() {
-        AlertCheckLimitVo vo = new AlertCheckLimitVo();
-        vo.setTableName("aquark_data");
-        vo.setColumnName("rain_d");
-        vo.setLimitValue(10.0);
+        CreateAlertCheckLimitRequest request = new CreateAlertCheckLimitRequest();
+        request.setTableName("aquark_data");
+        request.setColumnName("rain_d");
+        request.setLimitValue(10.0);
 
-        when(alertCheckLimitService.addLimit(vo)).thenReturn(vo);
+        AlertCheckLimitVo vo = new AlertCheckLimitVo(UUID.randomUUID(), "aquark_data", "rain_d", 10.0);
 
-        ResponseType<AlertCheckLimitVo> response = controller.addLimit(vo);
+        when(alertCheckLimitService.addLimit(request)).thenReturn(vo);
+
+        ResponseType<AlertCheckLimitVo> response = controller.addLimit(request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals(vo, response.getData());
-        verify(alertCheckLimitService).addLimit(vo);
+        verify(alertCheckLimitService).addLimit(request);
     }
 
     @Test
     @DisplayName("updateLimit 應呼叫 Service 並回傳更新結果")
     void testUpdateLimit() {
         UUID id = UUID.randomUUID();
-        AlertCheckLimitVo vo = new AlertCheckLimitVo();
-        vo.setId(id);
-        vo.setTableName("aquark_data");
-        vo.setColumnName("rain_d");
-        vo.setLimitValue(20.0);
+        UpdateAlertCheckLimitRequest request = new UpdateAlertCheckLimitRequest();
+        request.setTableName("aquark_data");
+        request.setColumnName("rain_d");
+        request.setLimitValue(20.0);
 
-        when(alertCheckLimitService.updateLimit(vo)).thenReturn(vo);
+        AlertCheckLimitVo vo = new AlertCheckLimitVo(id, "aquark_data", "rain_d", 20.0);
 
-        ResponseType<AlertCheckLimitVo> response = controller.updateLimit(id, vo);
+        when(alertCheckLimitService.updateLimit(id, request)).thenReturn(vo);
+
+        ResponseType<AlertCheckLimitVo> response = controller.updateLimit(id, request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals(vo, response.getData());
-        verify(alertCheckLimitService).updateLimit(vo);
+        verify(alertCheckLimitService).updateLimit(id, request);
     }
 
     @Test
@@ -80,7 +85,7 @@ class AlertCheckLimitControllerTest {
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
-        verify(alertCheckLimitService).deleteLimit(any(AlertCheckLimitVo.class));
+        verify(alertCheckLimitService).deleteLimit(id);
     }
 
     @Test

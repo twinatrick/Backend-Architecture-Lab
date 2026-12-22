@@ -1,22 +1,27 @@
 package com.example.BackendArchitectureLab.Controller;
 
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiBody;
-import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiPath;
-import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiQuery;
-import com.example.BackendArchitectureLab.Annotation.RequirePermission;
-import com.example.BackendArchitectureLab.Dto.Request.BatchIdsRequest;
-import com.example.BackendArchitectureLab.Vo.BatchResultVo;
-import com.example.BackendArchitectureLab.Dto.Query.FunctionSearchQuery;
-import com.example.BackendArchitectureLab.Vo.Common.PageResult;
-import com.example.BackendArchitectureLab.Service.IFunctionCommandService;
-import com.example.BackendArchitectureLab.Service.IFunctionHierarchyService;
-import com.example.BackendArchitectureLab.Service.IFunctionQueryService;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequest;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationOk;
-import com.example.BackendArchitectureLab.Vo.FunctionTransVo;
+import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiPath;
+import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiQuery;
+import com.example.BackendArchitectureLab.Annotation.RequirePermission;
+import com.example.BackendArchitectureLab.Dto.Query.FunctionSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.BatchFunctionRequest;
+import com.example.BackendArchitectureLab.Dto.Request.BatchIdsRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateFunctionRequest;
+import com.example.BackendArchitectureLab.Dto.Request.FunctionRolesRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateFunctionRequest;
+import com.example.BackendArchitectureLab.Service.IFunctionCommandService;
+import com.example.BackendArchitectureLab.Service.IFunctionHierarchyService;
+import com.example.BackendArchitectureLab.Service.IFunctionQueryService;
+import com.example.BackendArchitectureLab.Service.IRoleService;
+import com.example.BackendArchitectureLab.Vo.BatchResultVo;
+import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
+import com.example.BackendArchitectureLab.Vo.RoleVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
@@ -29,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/function")
@@ -38,13 +44,14 @@ public class FunctionController {
     private final IFunctionCommandService functionCommandService;
     private final IFunctionQueryService functionQueryService;
     private final IFunctionHierarchyService functionHierarchyService;
+    private final IRoleService roleService;
 
     @PostMapping
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "新增功能", description = "建立新的功能項目。")
     public ResponseType<?> addFunction(
-            @ApiBody(description = "功能資料") FunctionVo function) {
-        functionCommandService.addFunction(function);
+            @ApiBody(description = "新增功能請求資料") CreateFunctionRequest request) {
+        functionCommandService.addFunction(request);
         return ResponseType.Success("功能新增成功");
     }
 
@@ -52,10 +59,9 @@ public class FunctionController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "更新功能", description = "更新指定 ID 之既有功能。")
     public ResponseType<String> updateFunction(
-            @ApiPath(description = "功能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") String id,
-            @ApiBody(description = "功能更新資料") FunctionVo function) {
-        function.setId(id);
-        functionCommandService.updateFunction(function);
+            @ApiPath(name = "id", description = "功能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id,
+            @ApiBody(description = "更新功能請求資料") UpdateFunctionRequest request) {
+        functionCommandService.updateFunction(id, request);
         return ResponseType.Success("功能更新成功");
     }
 
@@ -63,10 +69,8 @@ public class FunctionController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "刪除功能", description = "根據功能 ID 刪除一筆功能。")
     public ResponseType<String> deleteFunction(
-            @ApiPath(description = "功能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") String id) {
-        FunctionVo function = new FunctionVo();
-        function.setId(id);
-        functionCommandService.deleteFunction(function);
+            @ApiPath(name = "id", description = "功能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id) {
+        functionCommandService.deleteFunction(id);
         return ResponseType.Success("功能刪除成功");
     }
 
@@ -84,6 +88,36 @@ public class FunctionController {
     public ResponseType<FunctionVo> getFunctionById(
             @ApiPath(description = "功能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") String id) {
         return ResponseType.Success(functionQueryService.getFunctionById(id), "功能查詢成功");
+    }
+
+    @GetMapping("/{id}/roles")
+    @RequirePermission("View")
+    @ApiOperationOk(summary = "取得功能綁定角色清單", description = "查詢擁有指定功能權限的所有角色。")
+    public ResponseType<List<RoleVo>> getFunctionRoles(
+            @ApiPath(name = "id", description = "功能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id) {
+        return ResponseType.Success(roleService.getRoleByFunction(id.toString()), "角色查詢成功");
+    }
+
+    @PostMapping("/{id}/roles")
+    @RequirePermission("Edit")
+    @ApiOperationBadRequest(summary = "新增功能角色綁定", description = "指派一或多個角色至指定功能。")
+    public ResponseType<FunctionVo> bindFunctionRoles(
+            @ApiPath(name = "id", description = "功能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id,
+            @ApiBody(description = "功能角色綁定請求") FunctionRolesRequest request) {
+        List<String> roleIds = request.getRoleIds().stream().map(UUID::toString).toList();
+        roleService.functionBindRole(id.toString(), roleIds);
+        return ResponseType.Success(functionQueryService.getFunctionById(id.toString()), "功能綁定角色成功");
+    }
+
+    @DeleteMapping("/{id}/roles")
+    @RequirePermission("Edit")
+    @ApiOperationBadRequest(summary = "移除功能角色綁定", description = "將一或多個角色從指定功能中解除綁定。")
+    public ResponseType<FunctionVo> unbindFunctionRoles(
+            @ApiPath(name = "id", description = "功能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id,
+            @ApiBody(description = "功能角色解綁請求") FunctionRolesRequest request) {
+        List<String> roleIds = request.getRoleIds().stream().map(UUID::toString).toList();
+        roleService.functionUnbindRole(id.toString(), roleIds);
+        return ResponseType.Success(functionQueryService.getFunctionById(id.toString()), "功能解除綁定角色成功");
     }
 
     @PostMapping("/batch-query")
@@ -107,10 +141,10 @@ public class FunctionController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "批次儲存功能變更", description = "套用功能刪除，並儲存新增或更新的功能。")
     public ResponseType<?> saveAllFunction(
-            @ApiBody(description = "批次功能異動資料") FunctionTransVo function) {
-        functionCommandService.deleteFunction(function.getToDelete());
-        functionCommandService.saveFunction(function.getToSave());
-        functionHierarchyService.saveFunctionNewChild(function.getToSaveChildren());
+            @ApiBody(description = "批次功能異動資料") BatchFunctionRequest request) {
+        functionCommandService.deleteFunctions(request.getToDelete());
+        functionCommandService.saveFunctions(request.getToSave());
+        functionHierarchyService.saveFunctionNewChild(request.getToSaveChildren());
         return ResponseType.Success("功能保存成功");
     }
 }

@@ -10,6 +10,7 @@ import com.example.BackendArchitectureLab.Service.Impl.CompensationExecutionServ
 import com.example.BackendArchitectureLab.Service.Impl.CompensationPayloadService;
 import com.example.BackendArchitectureLab.Service.Impl.CompensationStateService;
 import com.example.BackendArchitectureLab.Service.Strategy.CompensationStrategy;
+import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Event.CompensationAction;
 import com.example.BackendArchitectureLab.Event.CompensationEvent;
 import com.example.BackendArchitectureLab.Event.CompensationEventLogStatus;
@@ -53,6 +54,12 @@ class CompensationEventProcessorTest {
     @Mock
     private CompensationStrategy strategy;
 
+    @Mock
+    private IOperationalIncidentOutboxService incidentOutboxService;
+
+    @Mock
+    private TransactionExecutor transactionExecutor;
+
     @InjectMocks
     private CompensationEventProcessor compensationEventProcessor;
 
@@ -66,7 +73,16 @@ class CompensationEventProcessorTest {
         mapper.registerModule(new JavaTimeModule());
         CompensationPayloadService payloadService = new CompensationPayloadService(mapper);
 
-        CompensationStateService stateService = new CompensationStateService(eventLogRepository);
+        doAnswer(inv -> {
+            inv.<Runnable>getArgument(0).run();
+            return null;
+        }).when(transactionExecutor).runWritable(any());
+
+        CompensationStateService stateService = new CompensationStateService(
+                eventLogRepository,
+                incidentOutboxService,
+                transactionExecutor
+        );
         ReflectionTestUtils.setField(stateService, "retryBackoffMs", 60_000L);
 
         CompensationExecutionService executionService = new CompensationExecutionService(List.of(strategy));

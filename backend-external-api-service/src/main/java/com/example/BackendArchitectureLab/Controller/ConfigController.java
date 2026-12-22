@@ -10,6 +10,8 @@ import com.example.BackendArchitectureLab.Annotation.RequirePermission;
 import com.example.BackendArchitectureLab.Service.IBotConfigService;
 import com.example.BackendArchitectureLab.Service.IExternalPlatformStatusService;
 import com.example.BackendArchitectureLab.Dto.Request.BatchIdsRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateBotConfigRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateBotConfigRequest;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Vo.BotConfigVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
@@ -79,8 +81,8 @@ public class ConfigController {
     @PostMapping
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "新增 Bot 設定", description = "建立新的 Bot 設定。")
-    public ResponseType<BotConfigVo> create(@ApiBody(description = "新增 Bot 設定內容") BotConfigVo vo) {
-        return new ResponseType<>(botConfigService.create(vo));
+    public ResponseType<BotConfigVo> create(@ApiBody(description = "新增 Bot 設定內容") CreateBotConfigRequest request) {
+        return new ResponseType<>(botConfigService.create(request));
     }
 
     @PutMapping("/{id}")
@@ -88,8 +90,8 @@ public class ConfigController {
     @ApiOperationBadRequest(summary = "更新 Bot 設定", description = "依 ID 更新 Bot 設定。")
     public ResponseType<BotConfigVo> update(
             @ApiPath(description = "Bot 設定 ID", format = "uuid", example = "00000000-0000-0000-0000-000000000001") UUID id,
-            @ApiBody(description = "更新 Bot 設定內容") BotConfigVo vo) {
-        return new ResponseType<>(botConfigService.update(id, vo));
+            @ApiBody(description = "更新 Bot 設定內容") UpdateBotConfigRequest request) {
+        return new ResponseType<>(botConfigService.update(id, request));
     }
 
     @DeleteMapping("/{id}")

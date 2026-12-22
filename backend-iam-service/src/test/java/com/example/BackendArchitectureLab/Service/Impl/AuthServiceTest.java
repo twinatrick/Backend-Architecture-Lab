@@ -4,6 +4,7 @@ import com.example.BackendArchitectureLab.DataAccess.IFunctionDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IRoleDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserDataAccess;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.FunctionMapper;
 import com.example.BackendArchitectureLab.Mapper.UserMapper;
 import com.example.BackendArchitectureLab.Service.IRoleService;
@@ -13,6 +14,8 @@ import com.example.BackendArchitectureLab.Entity.Function;
 import com.example.BackendArchitectureLab.Entity.User;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import com.example.BackendArchitectureLab.Vo.RoleVo;
+import com.example.BackendArchitectureLab.Dto.Request.CreateRoleRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SignupRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SuperUserRequest;
 import com.example.BackendArchitectureLab.Vo.UserVo;
@@ -217,7 +220,7 @@ class AuthServiceTest {
         when(userDataAccess.findByEmailWithRoles("notfound@example.com")).thenReturn(Optional.empty());
 
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> authService.getCurrentUserInfo());
         assertEquals("User not found", exception.getMessage());
     }
@@ -251,7 +254,7 @@ class AuthServiceTest {
         UserVo savedUser = new UserVo();
         savedUser.setId(UUID.randomUUID().toString());
         savedUser.setEmail("new@example.com");
-        when(userService.createUser(any(UserVo.class))).thenReturn(savedUser);
+        when(userService.createUser(any(CreateUserRequest.class))).thenReturn(savedUser);
 
         RoleVo userRole = new RoleVo();
         userRole.setId(UUID.randomUUID());
@@ -265,7 +268,7 @@ class AuthServiceTest {
         // Assert
         assertNotNull(result);
         assertEquals("new@example.com", result.getEmail());
-        verify(userService).createUser(any(UserVo.class));
+        verify(userService).createUser(any(CreateUserRequest.class));
         verify(roleService).userBindRole(eq(savedUser.getId()), anyList());
     }
 
@@ -285,7 +288,7 @@ class AuthServiceTest {
         AppException exception = assertThrows(AppException.class,
                 () -> authService.signup(request));
         assertEquals("User already exists", exception.getMessage());
-        verify(userService, never()).createUser(any(UserVo.class));
+        verify(userService, never()).createUser(any(CreateUserRequest.class));
     }
 
     @Test
@@ -297,9 +300,11 @@ class AuthServiceTest {
         request.setPassword("password");
 
         when(userService.getUserByEmail("new@example.com")).thenReturn(List.of());
-        when(userService.createUser(any(UserVo.class))).thenAnswer(invocation -> {
-            UserVo vo = invocation.getArgument(0);
+        when(userService.createUser(any(CreateUserRequest.class))).thenAnswer(invocation -> {
+            CreateUserRequest req = invocation.getArgument(0);
+            UserVo vo = new UserVo();
             vo.setId(UUID.randomUUID().toString());
+            vo.setEmail(req.getEmail());
             return vo;
         });
         when(roleService.getRole()).thenReturn(List.of());
@@ -321,9 +326,11 @@ class AuthServiceTest {
         request.setEmail("admin@example.com");
 
         when(userService.getUserByEmail("admin@example.com")).thenReturn(List.of());
-        when(userService.createUser(any(UserVo.class))).thenAnswer(invocation -> {
-            UserVo vo = invocation.getArgument(0);
+        when(userService.createUser(any(CreateUserRequest.class))).thenAnswer(invocation -> {
+            CreateUserRequest req = invocation.getArgument(0);
+            UserVo vo = new UserVo();
             vo.setId(UUID.randomUUID().toString());
+            vo.setEmail(req.getEmail());
             return vo;
         });
 
@@ -352,9 +359,11 @@ class AuthServiceTest {
         request.setEmail("admin@example.com");
 
         when(userService.getUserByEmail("admin@example.com")).thenReturn(List.of());
-        when(userService.createUser(any(UserVo.class))).thenAnswer(invocation -> {
-            UserVo vo = invocation.getArgument(0);
+        when(userService.createUser(any(CreateUserRequest.class))).thenAnswer(invocation -> {
+            CreateUserRequest req = invocation.getArgument(0);
+            UserVo vo = new UserVo();
             vo.setId(UUID.randomUUID().toString());
+            vo.setEmail(req.getEmail());
             return vo;
         });
 
@@ -362,7 +371,7 @@ class AuthServiceTest {
         RoleVo adminRole = new RoleVo();
         adminRole.setId(UUID.randomUUID());
         adminRole.setName("admin");
-        when(roleService.addRole(any(RoleVo.class))).thenReturn(adminRole);
+        when(roleService.addRole(any(CreateRoleRequest.class))).thenReturn(adminRole);
         doNothing().when(roleService).userBindRole(anyString(), anyList());
 
         // Act
@@ -370,7 +379,7 @@ class AuthServiceTest {
 
         // Assert
         assertNotNull(result);
-        verify(roleService).addRole(any(RoleVo.class));
+        verify(roleService).addRole(any(CreateRoleRequest.class));
         verify(roleService).userBindRole(eq(result.getId()), anyList());
     }
 
@@ -383,9 +392,11 @@ class AuthServiceTest {
         request.setEmail("  ");
 
         when(userService.getUserByEmail("admin")).thenReturn(List.of());
-        when(userService.createUser(any(UserVo.class))).thenAnswer(invocation -> {
-            UserVo vo = invocation.getArgument(0);
+        when(userService.createUser(any(CreateUserRequest.class))).thenAnswer(invocation -> {
+            CreateUserRequest req = invocation.getArgument(0);
+            UserVo vo = new UserVo();
             vo.setId(UUID.randomUUID().toString());
+            vo.setEmail(req.getEmail());
             return vo;
         });
 
@@ -415,7 +426,7 @@ class AuthServiceTest {
         AppException exception = assertThrows(AppException.class,
                 () -> authService.createSuperUser(request));
         assertEquals("Invalid bootstrap secret", exception.getMessage());
-        verify(userService, never()).createUser(any(UserVo.class));
+        verify(userService, never()).createUser(any(CreateUserRequest.class));
     }
 
     @Test
@@ -434,6 +445,6 @@ class AuthServiceTest {
         AppException exception = assertThrows(AppException.class,
                 () -> authService.createSuperUser(request));
         assertEquals("User already exists", exception.getMessage());
-        verify(userService, never()).createUser(any(UserVo.class));
+        verify(userService, never()).createUser(any(CreateUserRequest.class));
     }
 }

@@ -98,23 +98,23 @@ class CompanyControllerTest {
     @Test
     @DisplayName("updateCompany 應呼叫 Service 更新公司")
     void testUpdateCompany() {
+        UUID companyId = UUID.randomUUID();
         UpdateCompanyRequest request = new UpdateCompanyRequest();
-        request.setId(UUID.randomUUID());
         request.setName("Updated Corp");
 
         CompanyVo vo = new CompanyVo();
-        vo.setId(request.getId().toString());
+        vo.setId(companyId.toString());
         vo.setName("Updated Corp");
 
-        when(companyService.updateCompany(request)).thenReturn(vo);
+        when(companyService.updateCompany(companyId, request)).thenReturn(vo);
 
-        ResponseType<CompanyVo> response = controller.updateCompany(request.getId().toString(), request);
+        ResponseType<CompanyVo> response = controller.updateCompany(companyId, request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals("公司更新成功", response.getMessage());
         assertEquals(vo, response.getData());
-        verify(companyService).updateCompany(request);
+        verify(companyService).updateCompany(companyId, request);
     }
 
     @Test

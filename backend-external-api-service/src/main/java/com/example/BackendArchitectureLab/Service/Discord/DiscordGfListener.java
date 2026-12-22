@@ -18,6 +18,7 @@ import com.example.BackendArchitectureLab.Vo.DiscordGfSessionVo;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.Webhook;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
@@ -41,6 +42,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class DiscordGfListener extends ListenerAdapter {
@@ -320,7 +322,7 @@ public class DiscordGfListener extends ListenerAdapter {
                         // 直接非同步呼叫對話處理大腦！
                         processChat(event, session, text, userName);
                     } catch (Exception e) {
-                        e.printStackTrace();
+                        log.warn("Discord 女友聽取語音失敗", e);
                         event.getChannel().sendMessage("（聽取語音失敗）").queue();
                     }
                 });
@@ -364,10 +366,19 @@ public class DiscordGfListener extends ListenerAdapter {
         }
 
         ChatRequest chatRequest = new ChatRequest(messages, null, false);
-        ChatResponseVo chatResponse = aiPyServiceFeignClient.chat(chatRequest);
         usageTrackService.track("discord-gf", "chat", "char", (long) content.length());
-
-        String reply = chatResponse.getContent();
+        String reply;
+        try {
+            ChatResponseVo chatResponse = aiPyServiceFeignClient.chat(chatRequest);
+            reply = chatResponse != null ? chatResponse.getContent() : null;
+            if (reply == null || reply.isBlank()) {
+                throw new IllegalStateException("AI 對話回應內容為空");
+            }
+        } catch (Exception e) {
+            log.warn("Discord 女友 AI 對話推論失敗: sessionId={}", session.getId(), e);
+            sendReply(event, session, "⚠️ AI 對話服務暫時無法回應，請稍後再試", null);
+            return;
+        }
 
         DiscordGfMessage assistantMsg = DiscordGfMessage.builder()
                 .sessionId(session.getId())
@@ -400,7 +411,7 @@ public class DiscordGfListener extends ListenerAdapter {
                 byte[] audioBytes = ttsService.downloadAudio(audioUrl);
                 sendReply(event, session, " ", audioBytes);
             } catch (Exception e) {
-                e.printStackTrace();
+                log.warn("Discord 女友語音合成失敗: sessionId={}", session.getId(), e);
                 sendReply(event, session, reply + "\n（語音合成失敗）", null);
             }
         } else {

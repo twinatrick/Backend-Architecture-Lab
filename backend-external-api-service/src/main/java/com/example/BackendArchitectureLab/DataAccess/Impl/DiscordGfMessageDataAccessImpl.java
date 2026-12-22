@@ -4,7 +4,9 @@ import com.example.BackendArchitectureLab.DataAccess.IDiscordGfMessageDataAccess
 import com.example.BackendArchitectureLab.Entity.DiscordGfMessage;
 import com.example.BackendArchitectureLab.Repository.DiscordGfMessageRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,6 +49,11 @@ public class DiscordGfMessageDataAccessImpl implements IDiscordGfMessageDataAcce
     @Override
     public List<DiscordGfMessage> findMessagesBySessionId(UUID sessionId) {
         return discordGfMessageRepository.findBySessionIdOrderByCreatedTimeAsc(sessionId);
+    }
+
+    @Override
+    public Page<DiscordGfMessage> findMessagesPageBySessionId(UUID sessionId, Pageable pageable) {
+        return discordGfMessageRepository.findBySessionIdOrderByCreatedTimeAsc(sessionId, pageable);
     }
 
     @Override

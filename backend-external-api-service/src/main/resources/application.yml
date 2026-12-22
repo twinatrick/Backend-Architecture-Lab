@@ -50,12 +50,6 @@ spring:
     virtual:
       enabled: true
   cloud:
-    openfeign:
-      client:
-        config:
-          ai-py-service:
-            connect-timeout: 5000
-            read-timeout: 300000
     nacos:
       discovery:
         server-addr: ${SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR:${NACOS_SERVER_ADDR:localhost:8848}}
@@ -66,6 +60,27 @@ ai:
   py:
     service:
       url: ${AI_PY_SERVICE_URL:${AI_PY_URL:http://localhost:5001}}
+  sidecar:
+    chat:
+      connect-timeout-ms: ${AI_SIDECAR_CHAT_CONNECT_TIMEOUT_MS:3000}
+      read-timeout-ms: ${AI_SIDECAR_CHAT_READ_TIMEOUT_MS:60000}
+    speech:
+      connect-timeout-ms: ${AI_SIDECAR_SPEECH_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${AI_SIDECAR_SPEECH_READ_TIMEOUT_MS:300000}
+  http:
+    connect-timeout-ms: ${AI_HTTP_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${AI_HTTP_READ_TIMEOUT_MS:60000}
+  pool:
+    provider-order: ${AI_POOL_PROVIDER_ORDER:Gemini,Groq,DeepSeek,GitHubModels}
+    total-deadline-seconds: ${AI_POOL_TOTAL_DEADLINE_SECONDS:150}
+    transient-cooldown-seconds: ${AI_POOL_TRANSIENT_COOLDOWN_SECONDS:15}
+    default-rate-limit-cooldown-seconds: ${AI_POOL_RATE_LIMIT_COOLDOWN_SECONDS:60}
+    auth-cooldown-seconds: ${AI_POOL_AUTH_COOLDOWN_SECONDS:300}
+  stream:
+    connect-timeout-ms: ${AI_STREAM_CONNECT_TIMEOUT_MS:5000}
+    max-connection-seconds: ${AI_STREAM_MAX_CONNECTION_SECONDS:900}
+    first-chunk-timeout: ${AI_STREAM_FIRST_CHUNK_TIMEOUT:30s}
+    idle-chunk-timeout: ${AI_STREAM_IDLE_CHUNK_TIMEOUT:45s}
 gemini:
   api:
     key: ${GEMINI_API_KEY:}
@@ -117,24 +132,9 @@ discord:
     token: ${DISCORD_GF_TOKEN:}
   diary:
     token: ${DISCORD_DIARY_TOKEN:}
-
-resilience4j:
-  circuitbreaker:
-    configs:
-      default:
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 120s
-        sliding-window-size: 5
-    instances:
-      pythonSttClient:
-        base-config: default
-      ai-py-service:
-        base-config: default
-  bulkhead:
-    instances:
-      pythonSttClient:
-        max-concurrent-calls: 3
-        max-wait-duration: 30s
+  webhook:
+    connect-timeout-ms: ${DISCORD_WEBHOOK_CONNECT_TIMEOUT_MS:5000}
+    request-timeout-ms: ${DISCORD_WEBHOOK_REQUEST_TIMEOUT_MS:10000}
 
 jwt:
   secret:
@@ -152,6 +152,11 @@ cache:
 logging:
   loki:
     url: ${LOKI_URL:http://localhost:3100/loki/api/v1/push}
+
+operational:
+  reporter:
+    alert-base-url: ${ALERT_SERVICE_INTERNAL_URL:http://localhost:8008}
+    token: ${OPERATIONAL_REPORTER_TOKEN_EXTERNAL_API:}
 
 meals:
   bucket: ${MEAL_PHOTOS_BUCKET:meal-photos}

@@ -15,6 +15,7 @@ import com.example.BackendArchitectureLab.Exception.AppException;
 import com.example.BackendArchitectureLab.Service.IMealLineService;
 import com.example.BackendArchitectureLab.Service.IMealReceiptService;
 import com.example.BackendArchitectureLab.Service.IMealRecordService;
+import com.example.BackendArchitectureLab.Service.IOperationalIncidentOutboxService;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.MealLineBindingCodeVo;
@@ -60,6 +61,7 @@ public class MealLineService implements IMealLineService {
     private final MealLineClient mealLineClient;
     private final MealProperties properties;
     private final TransactionExecutor transactions;
+    private final IOperationalIncidentOutboxService incidentOutboxService;
 
     @Override
     public MealLineBindingCodeVo generateBindingCode(UUID userId) {
@@ -575,51 +577,154 @@ public class MealLineService implements IMealLineService {
     @Override
     public int expireStaleDrafts(Date now) {
         Date effectiveNow = now != null ? now : new Date();
-        return transactions.executeWritable(() -> {
-            List<MealDraft> expiredList = lineDataAccess.findExpiredActiveDrafts(effectiveNow);
-            for (MealDraft draft : expiredList) {
-                draft.setStatus("EXPIRED");
-                lineDataAccess.saveDraft(draft);
+        int maxBatches = Math.max(1, properties.getDraftExpireMaxBatches());
+        int totalExpired = 0;
+        for (int batchIndex = 0; batchIndex < maxBatches; batchIndex++) {
+            Integer batchExpired = transactions.executeWritable(() -> {
+                List<MealDraft> expiredList = lineDataAccess.findExpiredActiveDrafts(effectiveNow);
+                for (MealDraft draft : expiredList) {
+                    draft.setStatus("EXPIRED");
+                    lineDataAccess.saveDraft(draft);
+                }
+                return expiredList.size();
+            });
+            int count = batchExpired != null ? batchExpired : 0;
+            totalExpired += count;
+            if (count < 20) {
+                break;
             }
-            return expiredList.size();
-        });
+        }
+        return totalExpired;
     }
 
     @Override
     public int dispatchDueNotifications(Date now) {
         Date effectiveNow = now != null ? now : new Date();
-        return transactions.executeWritable(() -> {
-            List<MealLineNotificationOutbox> dueList = lineDataAccess.findDueOutbox(effectiveNow);
-            int sentCount = 0;
-            for (MealLineNotificationOutbox outbox : dueList) {
-                Optional<MealLineBinding> bindingOpt = lineDataAccess.findBindingByUser(outbox.getOwnerUserId());
-                if (bindingOpt.isEmpty() || !bindingOpt.get().isNotificationEnabled()) {
-                    outbox.setStatus("CANCELLED");
-                    lineDataAccess.saveOutbox(outbox);
-                    continue;
-                }
-                try {
-                    mealLineClient.pushText(outbox.getLineUserId(), outbox.getMessageText());
-                    outbox.setStatus("SENT");
-                    outbox.setAttemptCount(outbox.getAttemptCount() + 1);
-                    outbox.setLastError(null);
-                    sentCount++;
-                } catch (Exception ex) {
-                    int nextAttempt = outbox.getAttemptCount() + 1;
-                    outbox.setAttemptCount(nextAttempt);
-                    outbox.setLastError(ex.getMessage());
-                    if (nextAttempt >= MAX_NOTIFICATION_RETRY_ATTEMPTS) {
-                        outbox.setStatus("ALERT");
-                    } else {
-                        outbox.setStatus("FAILED");
-                        long backoffMs = INITIAL_BACKOFF_SECONDS * 1000L * (1L << Math.min(nextAttempt - 1, 6));
-                        outbox.setNextAttemptAt(new Date(effectiveNow.getTime() + backoffMs));
-                    }
-                }
-                lineDataAccess.saveOutbox(outbox);
+        int batchSize = Math.max(1, properties.getOutboxBatchSize());
+        long leaseDurationMs = Math.max(5, properties.getOutboxLeaseSeconds()) * 1000L;
+
+        List<ClaimedOutboxDelivery> claimedBatch = transactions.executeWritable(() ->
+                claimDueOutboxBatch(effectiveNow, batchSize, leaseDurationMs));
+        if (claimedBatch == null || claimedBatch.isEmpty()) {
+            return 0;
+        }
+
+        int sentCount = 0;
+        for (ClaimedOutboxDelivery claimed : claimedBatch) {
+            UUID retryKey = deriveLineRetryKey(claimed.dedupKey());
+            String failureMessage = null;
+            try {
+                mealLineClient.pushText(claimed.lineUserId(), claimed.messageText(), retryKey);
+            } catch (Exception ex) {
+                failureMessage = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+                log.warn("餐點 LINE 推播失敗: outboxId={}, claimId={}", claimed.id(), claimed.claimId(), ex);
             }
-            return sentCount;
-        });
+
+            final String deliveryError = failureMessage;
+            Boolean recordedAsSent = transactions.executeWritable(() ->
+                    finalizeClaimedOutbox(claimed, effectiveNow, deliveryError));
+            if (Boolean.TRUE.equals(recordedAsSent)) {
+                sentCount++;
+            }
+        }
+        return sentCount;
+    }
+
+    private List<ClaimedOutboxDelivery> claimDueOutboxBatch(Date now, int batchSize, long leaseDurationMs) {
+        List<MealLineNotificationOutbox> candidates = lineDataAccess.findClaimableOutbox(now, batchSize);
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        Date leaseExpiresAt = new Date(now.getTime() + leaseDurationMs);
+        List<ClaimedOutboxDelivery> claimed = new ArrayList<>(candidates.size());
+        for (MealLineNotificationOutbox outbox : candidates) {
+            Optional<MealLineBinding> bindingOpt = lineDataAccess.findBindingByUser(outbox.getOwnerUserId());
+            if (bindingOpt.isEmpty() || !bindingOpt.get().isNotificationEnabled()) {
+                outbox.setStatus("CANCELLED");
+                outbox.setClaimId(null);
+                outbox.setLeaseExpiresAt(null);
+                lineDataAccess.saveOutbox(outbox);
+                continue;
+            }
+            UUID claimId = UUID.randomUUID();
+            outbox.setStatus("PROCESSING");
+            outbox.setClaimId(claimId);
+            outbox.setLeaseExpiresAt(leaseExpiresAt);
+            lineDataAccess.saveOutbox(outbox);
+            claimed.add(new ClaimedOutboxDelivery(
+                    outbox.getId(),
+                    claimId,
+                    outbox.getLineUserId(),
+                    outbox.getDedupKey(),
+                    outbox.getMessageText()));
+        }
+        return claimed;
+    }
+
+    private boolean finalizeClaimedOutbox(ClaimedOutboxDelivery claimed, Date now, String deliveryError) {
+        Optional<MealLineNotificationOutbox> currentOpt = lineDataAccess.findOutboxById(claimed.id());
+        if (currentOpt.isEmpty()) {
+            return false;
+        }
+        MealLineNotificationOutbox current = currentOpt.get();
+        if (!"PROCESSING".equals(current.getStatus())
+                || !Objects.equals(claimed.claimId(), current.getClaimId())) {
+            log.warn("略過過期租約回寫: outboxId={}, staleClaimId={}, currentClaimId={}, currentStatus={}",
+                    claimed.id(), claimed.claimId(), current.getClaimId(), current.getStatus());
+            return false;
+        }
+
+        current.setClaimId(null);
+        current.setLeaseExpiresAt(null);
+        int nextAttempt = current.getAttemptCount() + 1;
+        current.setAttemptCount(nextAttempt);
+
+        if (deliveryError == null) {
+            current.setStatus("SENT");
+            current.setLastError(null);
+            lineDataAccess.saveOutbox(current);
+            return true;
+        }
+
+        current.setLastError(truncateOutboxError(deliveryError));
+        if (nextAttempt >= MAX_NOTIFICATION_RETRY_ATTEMPTS) {
+            current.setStatus("ALERT");
+            incidentOutboxService.enqueueInCurrentTransaction(
+                    "meal-line-alert:" + current.getId(),
+                    "MEAL_LINE_NOTIFICATION_EXHAUSTED",
+                    "LINE_PUSH_EXHAUSTED",
+                    "line-push",
+                    "餐點 LINE 推播重試已達上限並轉入 ALERT 狀態",
+                    "dedupKey=" + current.getDedupKey() + ", lastError=" + current.getLastError(),
+                    now
+            );
+        } else {
+            current.setStatus("FAILED");
+            long backoffMs = INITIAL_BACKOFF_SECONDS * 1000L * (1L << Math.min(nextAttempt - 1, 6));
+            current.setNextAttemptAt(new Date(now.getTime() + backoffMs));
+        }
+        lineDataAccess.saveOutbox(current);
+        return false;
+    }
+
+    static UUID deriveLineRetryKey(String dedupKey) {
+        String seed = "meal-outbox:" + (dedupKey != null ? dedupKey : "");
+        return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String truncateOutboxError(String message) {
+        if (message == null) {
+            return null;
+        }
+        return message.length() <= 500 ? message : message.substring(0, 500);
+    }
+
+    private record ClaimedOutboxDelivery(
+            UUID id,
+            UUID claimId,
+            String lineUserId,
+            String dedupKey,
+            String messageText) {
     }
 
     private Date computeDraftExpiry(Date now) {

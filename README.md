@@ -6,33 +6,33 @@
 
 本專案並非單純的教學範例，而是作為後端架構設計、技術驗證與工程實踐的平台，持續驗證企業級分散式系統常見的設計模式、系統架構與開發流程。
 
-專案以 **Java 21** 與 **Spring Boot 3.4.2** 為核心，搭配 **Python 3.11 FastAPI** 獨立 AI 側車，全面整合 Authentication、Authorization、Multi-Level Cache、Event-Driven Architecture (EDA)、Real-Time Notification、AI Integration、Transactional Outbox、SAGA 分散式事務補償、JMeter 500 併發效能壓測與 CI/CD Automation 等企業級核心技術。
+專案以 **Java 21** 與 **Spring Boot 3.4.2** 為核心，搭配按需啟動之 **Python 3.11 FastAPI** 純內部 AI 側車，全面整合 Authentication、Authorization、Multi-Level Cache、Event-Driven Architecture (EDA)、Real-Time Notification、AI Integration、Transactional Outbox、SAGA 分散式事務補償、維運收件匣（Operational Incident Inbox）、Grafana k6 / JMeter 效能壓測與 CI/CD Automation 等企業級核心技術。
 
 ---
 
 ## 系統核心亮點 (Architecture Highlights)
 
 - 🛡️ **安全與權限**：Spring Security + JWT 雙來源解析（Header + Cookie，內嵌 `userId` Claim 達成 0ms 本地解析）+ 宣告式動態三層 RBAC 權限模型（`@RequirePermission`）+ Caffeine 本機近端快取（Near-Cache，10 分鐘自適應延長）與 Fail-Closed 授權防雪崩機制 + IAM 防自我 Feign 死鎖本地校驗。
-- 🚪 **網關與隔離**：Spring Cloud Gateway 統一入口 + 動態 OpenAPI 聚合器（`/v3/api-docs-merged`）+ 內部端點防護過濾器（阻擋外部直連 `/inner/`）+ Resilience4j 斷路降級回退（`/fallback` 阻絕跨服務雪崩）+ **SSE 串流專用路由徹底隔離於 CircuitBreaker 之外**（長超時 120s、禁用緩衝，杜絕長連線誤殺）。
-- 📝 **自研複合註解與 RESTful 紀律**：全面自研三大 Spring MVC 複合參數註解（`@ApiBody` 自動反序列化與 JSR-380 自動校驗、`@ApiPath`、`@ApiQuery`）+ 全專案 Request DTO/Vo 100% 覆蓋專屬 `@ApiDto` 與 `@ApiField` + 徹底淘汰 RPC 動詞路由，轉正為標準 RESTful 動詞（POST, PUT /{id}, DELETE /{id}, GET /{id}）。
+- 🚪 **網關與隔離**：Spring Cloud Gateway 統一入口 + 動態 OpenAPI 聚合器（`/v3/api-docs-merged`，有界 `WebClient` 逾時）+ 內部端點防護過濾器（阻擋外部直連 `/inner/`，不暴露 Python AI 側車裸路由）+ Resilience4j 四層故障域斷路隔離（一般業務 `10s`、側車同步對話 `70s`、雲端職缺分析 `180s`、側車語音 `310s`）+ **SSE 串流專用路由徹底隔離於一般短請求 CircuitBreaker 之外**（首回應與分塊閒置逾時分離，杜絕長串流誤殺）。
+- 📝 **自研複合註解與 RESTful 紀律**：全面自研三大 Spring MVC 複合參數註解（`@ApiBody` 同步驅動 `@ApiField(required = true)` OpenAPI `required` 輸出與執行期遞迴非空／非空白校驗、`@ApiPath`、`@ApiQuery`）+ 全專案寫入端點 100% 採用專屬 Request DTO（靜態門禁禁止 `@ApiBody` 接收 `*Vo`）+ 全面淘汰歷史 RPC 動詞路由並改為資源導向端點。
 - 🚀 **高效能實體檢索與細粒度快取**：
   - **實體檢索雙軌制**：`POST /search` 資料庫原生分頁（徹底拔除偽快取互斥鎖，以 `@BatchSize` 自動聚合批次載入消除 N+1）+ `GET /stream` 輕量反應式分塊串流。
   - **全系統 11 大實體批次查詢 (`POST /batch-query`)**：傳入 `BatchIdsRequest`（上限 100 筆防禦）單次獲取多筆實體，回應雙視角 `BatchResultVo`（清單 + 外鍵字典 + 遺失清單）。
   - **細粒度多鍵快取旁路模式 (Granular Multi-Key Cache-Aside with `BatchCacheHelper`)**：複用單筆 `GET /{id}` 快取 Key 逐筆命中，未命中者單次 SQL `WHERE id IN (...)` 批量補查並回填單筆快取，消除快取組合膨脹與前端 N+1 查詢。
-- 🗄️ **資料庫遷移與併發控制**：全面導入 **Liquibase 5 DB 宣告式遷移治理**（Baseline + 增量 YAML 鏈，強制可回滾宣告，`ddl-auto: validate`）+ 核心聚合根（`User`, `BotConfig`）**JPA `@Version` 樂觀鎖併發控制**（防範覆蓋遺失 Lost Update）+ 全域 `CommonSecurityAuditorAware` 自動注入不可變 UUID 審計識別碼。
+- 🗄️ **資料庫遷移與併發控制**：全面導入 **Liquibase 5 DB 宣告式遷移治理**（Baseline + 增量 YAML 鏈，強制可回滾宣告，`ddl-auto: validate`）+ 核心聚合根（`User`, `BotConfig`, `Project` 等）**JPA `@Version` 樂觀鎖併發控制**（防範覆蓋遺失 Lost Update）+ 全域 `CommonSecurityAuditorAware` 自動注入不可變 UUID 審計識別碼。
 - ⚡ **快取防穿透**：六層快取防禦機制（Null Marker + Redisson 布隆過濾器 + 本機公平信號量 + 請求合併 Request Collapsing + Redisson 分散式互斥鎖 + 隨機 Jitter 抖動），涵蓋 19 個 Cache Names。
-- 🔄 **分散式事務與補償**：Durable Command + Transactional Outbox + Lease/Fencing Token + SAGA 補償機制，具備原子 CAS 領取、指數退避重試、死信佇列（DLT）與自動還原閉環。
-- 📬 **事件驅動架構**：Kafka 4 大主題（告警推播 `socketSend`、分散式補償 `transaction-compensation`、死信隔離 `transaction-compensation.DLT`、快取統計 `cache-stats`）。
-- 📡 **即時通訊廣播**：Spring WebSocket (`/ws/alarm`) 搭配 Reactor Sink 訂閱與 Kafka Fan-out 跨節點廣播推送。
+- 🔄 **分散式事務、補償與維運收件匣**：Durable Command + Transactional Outbox + Lease/Fencing Token + SAGA 補償機制（原子 CAS 領取、指數退避重試、死信佇列與自動還原閉環），並建立跨服務**維運收件匣（Operational Incident Inbox）**統一收斂死信與重試耗盡事件之去重聚合、確認知悉、人工結案與 Discord 節流通知（業務復原責任留在來源微服務）。
+- 📬 **事件驅動架構**：Kafka 6 大主題（告警推播 `socketSend` 與死信 `socketSend.DLT`、分散式補償 `transaction-compensation` 與死信 `transaction-compensation.DLT`、快取統計 `cache-stats` 與死信 `cache-stats.DLT`），Producer 啟用 `acks=all` 與冪等發送。
+- 📡 **即時通訊推播**：Spring WebSocket（`/ws/alarm` 水情告警、`/ws/incidents` 維運收件匣更新）搭配 Reactor Sink 單實例連線廣播（`socketSend` 採固定 consumer group `myGroup`，多實例部署時為競爭消費，非跨節點廣播）。
 - 🤖 **AI 深度整合**：
-  - **Python 側車 (`backend-ai-py`)**：Faster-Whisper (CUDA 12 DLLs 動態加載) + Sherpa-ONNX SenseVoice 雙引擎 STT、PyAnnote 語者分離 Conda 獨立子進程隔離、GPT-SoVITS + Sherpa-ONNX 雙引擎 TTS、Ollama 本地 LLM SSE 串流。
-  - **Java 整合中心**：LINE Bot 串流端點、Discord Bot 動態 Webhook 偽裝、多模型瀑布級聯降級（Gemini 3.8/3.7 Flash → Groq → DeepSeek → GitHub Models）。
+  - **Python 側車 (`backend-ai-py`, 按需啟動內部服務)**：僅供 Java 受保護門面內部呼叫；通用 STT 支援 Faster-Whisper ↔ Sherpa-ONNX SenseVoice 有條件雙向單次備援（回傳 `engineUsed`、`degraded`；指定引擎端點則 fail-fast 不切換）、有界執行緒池槽位保護、PyAnnote 語者分離子進程逾時強制終止，以及雙引擎 TTS 與 Ollama 本地 LLM 串流。
+  - **Java 整合中心**：提供受 JWT／RBAC 保護之同步與串流 AI 門面、個人餐點管理與 LINE Outbox 租約推播（附 `X-Line-Retry-Key` 冪等鍵）、LINE/Discord 對話短交易邊界，以及記憶體態配額對齊模型池 `AiModelPool`（尊重 `429 Retry-After` 冷卻、成功晉升與池層總 deadline 動態收緊單次逾時）。
 - 📊 **可觀測性、鏈路追蹤與集中日誌**：全微服務標準整合 **Micrometer Tracing (W3C `traceparent` 分散式鏈路追蹤)** + **Grafana Loki 3.0 集中式日誌聚合** + **LogMaskingConverter 敏感資料脫敏保護** + **Prometheus (`/actuator/prometheus`) 指標監控** 與 **Grafana 統一可視化看板**。
 - 🧪 **極致品質保證與韌性驗證**：
-  - 本地 Pre-commit 確定性守門防線（`check_local.py` 強制 0 違規）。
-  - Testcontainers + Toxiproxy 確定性混沌工程驗證（網路延遲、抖動與伺服器中斷模擬）。
-  - GitHub Actions / GitLab CI 多階段自動化管線（Java 嚴格要求單執行緒測試與 BUNDLE 覆蓋率 >= 80% + Python Ruff/Pytest + 整合 Gemini 3.8 Flash 最高優先級模型池之 AI Code Review + SonarQube / Strix 安全掃描）。
-  - 完整 JMeter 500 併發壓力測試套件（含 10 個 SQL 大量測試數據生成腳本與效能報告）。
+  - 本地 Pre-commit 確定性守門防線（`check_local.py` 強制 0 違規，含禁 Inbound VO、禁 RPC 動詞路由、禁無逾時外部 HTTP 客戶端與禁無界查詢門禁）。
+  - Testcontainers + Toxiproxy 確定性混沌工程驗證（實測 Worker 租約過期搶佔、長 GC 陳舊 Fencing Token 拒絕、以及 Toxiproxy 切斷與恢復 PostgreSQL 連線三項場景）。
+  - GitHub Actions / GitLab CI 多階段自動化管線（Java 嚴格要求單執行緒測試與 BUNDLE 覆蓋率 >= 80% + Python Ruff/Pytest + AI Code Review + SonarQube / Strix 安全掃描）。
+  - Grafana k6 60 組情境基準壓測與 JMeter 腳本套件（單機 60 組實測 0% HTTP 請求錯誤，並如實揭露高併發下超出嚴格延遲 SLO 門檻之瓶頸分佈）。
   - 嚴格代碼規範：全面建構子注入（`@RequiredArgsConstructor` + `private final`）、Mapper 僅限 Service Impl、Controller 嚴禁出現 Entity、禁止完全限定名稱 (FQN)。
 - 🚢 **雙軌部署架構**：提供「模式一：本機開發與單模組除錯軌道（`compose.yaml`）」與「模式二：一鍵全微服務叢集原型軌道（`docker/compose/prototype.yaml` 一鍵啟動 7 服務 + 中間件）」。
 
@@ -153,10 +153,10 @@ IDEA 使用方式（需啟用 Shell Script 執行設定支援）：
 | **`backend-iam-service`** | `8002` | `iam_service` (Liquibase) | 身分識別與存取管理。提供 JWT 簽發驗證、超級使用者初始化、動態權限字典維護、核心 `User` 聚合根 `@Version` 樂觀鎖，以及防止自我 Feign 調用的本地權限校驗器 (`LocalPermissionValidatorImpl`)。 |
 | **`backend-competency-service`** | `8004` | `competency_service` (Liquibase) | 職能與專案管理。涵蓋技能庫、技能等級、專案綁定，以及包含 Transactional Outbox、租約鎖定、Fencing Token 與 SAGA 回滾在內的全套分散式事務補償引擎。 |
 | **`backend-job-service`** | `8006` | `job_service` (Liquibase) | 企業與職缺媒合服務。提供企業資訊、職缺發布、個人職缺收藏，並整合 Jsoup/Selenium 爬蟲抓取與 AI 職缺結構化分析。 |
-| **`backend-external-api-service`** | `8007` | `external_api_service` (Liquibase) | 外部整合與 AI 代理中心。提供 LINE/Discord 雙平台機器人（女友對話、語音日記）、MinIO 語音儲存串流端點、`BotConfig` 聚合根 `@Version` 樂觀鎖與 API 用量成本審計。 |
-| **`backend-alert-service`** | `8008` | `alert_service` (Liquibase) | 即時水情監控與告警服務。提供感測器數據分析、告警閥值比對、Kafka 事件消費、WebSocket 跨節點推播，以及跨服務快取指標統計聚合 (`/cache-stats`)。 |
-| **`backend-common`** | - | - | 基礎共用模組。提供 `BaseEntity` 審計實體、Feign Clients 定義、JWT 安全過濾器、三層權限切面 (`PermissionCheck`)、`DefaultPermissionValidator` Caffeine 近端快取與 Fail-Closed 防雪崩機制、六層快取防穿透管理器、`LogMaskingConverter` 敏感資料脫敏轉換器、`AsyncTraceContextConfig` 非同步與響應式鏈路傳播器、`logback-spring.xml` 集中日誌配置與全域例外處理。 |
-| **`backend-ai-py`** | `5001` | - | Python FastAPI AI 側車。提供 Faster-Whisper / SenseVoice 語音辨識、GPT-SoVITS / Sherpa-ONNX 語音合成、PyAnnote 語者分離 Conda 子進程隔離與 Ollama SSE 串流推論。 |
+| **`backend-external-api-service`** | `8007` | `external_api_service` (Liquibase) | 外部整合、個人餐點與 AI 代理中心。提供個人餐點記錄與 LINE Outbox 租約通知（12 個 `Meal*` 實體、22 個 `/meals` 端點＋LINE Webhook）、受保護 AI 門面（`/ai/chat`, `/ai/tts`, `/ai/stream/chat`, `/stt/**`）、LINE/Discord 對話機器人、MinIO 私有媒體／語音儲存、`BotConfig` `@Version` 樂觀鎖、API 用量審計與失敗事件待報 Outbox。 |
+| **`backend-alert-service`** | `8008` | `alert_service` (Liquibase) | 即時水情監控、維運收件匣與告警服務。提供常駐水情擷取與門檻比對、本地雙 DLT 原始毒訊息隔離（`socketSend.DLT`、`cache-stats.DLT`）、跨服務維運收件匣（`/incidents/**` 與 Discord 節流重試通知）、單實例 WebSocket 即時推播（`/ws/alarm`、`/ws/incidents`），以及跨服務快取指標聚合（`/cache-stats`）。 |
+| **`backend-common`** | - | - | 基礎共用模組。提供 `BaseEntity` 審計實體、分級逾時 Feign Clients、JWT 安全過濾器、三層權限切面 (`PermissionCheck`)、`DefaultPermissionValidator` Caffeine 近端快取與 Fail-Closed 防雪崩機制、六層快取防穿透管理器、`LogMaskingConverter` 與 `OperationalDiagnosticSanitizer` 脫敏工具、領域例外階層（`ResourceNotFoundException`／`ResourceConflictException`）與全域例外處理。 |
+| **`backend-ai-py`** | `5001` | - | Python FastAPI 純內部 AI 側車（按需啟動，不對外暴露於 Gateway）。提供有界併發執行緒池保護之 Faster-Whisper ↔ SenseVoice 有條件雙向單次備援 STT、PyAnnote 語者分離子進程逾時終止保護、GPT-SoVITS / Sherpa-ONNX TTS 與 Ollama 推論。 |
 
 ---
 
@@ -519,14 +519,20 @@ erDiagram
     }
 ```
 
+#### (5) 個人餐點與私密媒體子系統 (`backend-external-api-service` — 12 實體)
+* 涵蓋餐廳與菜單（`meal_restaurant`、`meal_dish`、`meal_dish_photo`）、用餐紀錄與評分（`meal_visit`、`meal_visit_item`、`meal_visit_photo`）、口袋名單與隨機推薦（`meal_pocket_entry`、`meal_recommendation_log`）、以及 LINE 互動與通知 Outbox（`meal_line_user_binding`、`meal_draft`、`meal_draft_photo`、`meal_line_notification_outbox` 含租約 `claim_id`／`lease_expires_at`），另附跨服務待報表 `operational_incident_outbox`（`backend-competency-service` 亦配置同名本地同交易待報表）。
+
+#### (6) 維運收件匣與死信隔離 (`backend-alert-service` — 6 實體)
+* 涵蓋維運事件主表（`operational_incident`）、來源去重表（`operational_incident_dedup`）、遮蔽診斷樣本表（`operational_incident_sample`）、外部通知嘗試表（`operational_notification_attempt`）、本地原始位元組死信表（`operational_dead_letter_record`）與管理動作稽核表（`operational_incident_audit_log`）。
+
 ---
 
 # 三、 API 介面清單與 Gateway 路由規則 (API Catalog & Routing)
 
 ### 1. 路由規則與隔離機制
-* **外部存取規則**：外部客戶端請求統一發送至 Gateway（埠號 `8000`），URL 前綴一律為 `/api/*`。Gateway 透過 `StripPrefix=1` 剝除 `/api` 後轉發至後端微服務。
+* **外部存取規則**：外部客戶端請求統一發送至 Gateway（埠號 `8000`），URL 前綴一律為 `/api/*`。Gateway 透過 `StripPrefix=1` 剝除 `/api` 後轉發至後端微服務；`backend-ai-py`（埠號 `5001`）不掛載公開 Gateway 直通路由，統一經由 `backend-external-api-service` 受 JWT 與三層權限保護之門面調用。
 * **內部端點隔離保護 (`InnerEndpointBlockFilter`)**：
-  所有微服務間 RPC 調用端點一律命名為 `/inner/`（如 `/users/inner/*`、`/role/inner/*`、`/ai/inner/*`）。Gateway 在 `@Order(-100)` 攔截外部所有匹配 `.*/inner(/.*)?` 的請求並直接回傳 **HTTP 404 Not Found**，確保內部介面絕不對外暴露。
+  所有微服務間內部調用端點一律命名為 `/inner/`（如 `/users/inner/*`、`/role/inner/*`、`/ai/inner/*`、`/incidents/inner/*`）。Gateway 在 `@Order(-100)` 攔截外部所有匹配 `.*/inner(/.*)?` 的請求並直接回傳 **HTTP 404 Not Found**，確保內部介面絕不對外暴露。
 
 ### 2. 完整 API 端點清單
 
@@ -549,7 +555,9 @@ erDiagram
 | | `GET /stream` | `/users/stream` | `/api/users/stream` | **Protected** | `View` 權限（響應式分塊 SSE 串流）。 |
 | | `PUT /{id}` | `/users/{id}` | `/api/users/{id}` | **Protected** | `Edit` 權限。 |
 | | `POST /batch-query` | `/users/batch-query` | `/api/users/batch-query` | **Protected** | `View` 權限；依 UUID 批次載入。 |
+| | `GET /{id}/roles` | `/users/{id}/roles` | `/api/users/{id}/roles` | **Protected** | `View` 權限（查詢指定使用者已綁定角色）。 |
 | | `POST /{userId}/roles/rebind` | `/users/{userId}/roles/rebind` | `/api/users/{userId}/roles/rebind` | **Protected** | `Edit` 權限（重新綁定使用者角色）。 |
+| | `DELETE /{id}/roles` | `/users/{id}/roles` | `/api/users/{id}/roles` | **Protected** | `Edit` 權限（解除使用者指定角色綁定）。 |
 | | `DELETE /{id}` | `/users/{id}` | `/api/users/{id}` | **Protected** | `Edit` 權限（單向解除角色綁定並刪除使用者）。 |
 | | `POST /search` | `/users/search` | `/api/users/search` | **Protected** | `View` 權限（動態條件分頁搜尋）。 |
 | `com.example.BackendArchitectureLab.Controller.UserInternalController` | `GET /{id}` | `/users/inner/{id}` | *Gateway 阻擋* | **Internal** | Feign 查詢使用者是否存在與詳情。 |
@@ -559,18 +567,13 @@ erDiagram
 | `com.example.BackendArchitectureLab.Controller.RoleController` | `POST /` | `/role` | `/api/role` | **Protected** | `Edit` 權限；可同時綁定功能。 |
 | | `GET /stream` | `/role/stream` | `/api/role/stream` | **Protected** | `View` 權限（響應式分塊 SSE 串流）。 |
 | | `GET /{id}` | `/role/{id}` | `/api/role/{id}` | **Protected** | `View` 權限。 |
-| | `POST /batch-query` | `/role/batch-query` | `/api/role/batch-query` | **Protected** | `View` 權限；依角色 UUID 而非名稱查詢。 |
+| | `POST /batch-query` | `/role/batch-query` | `/api/role/batch-query` | **Protected** | `View` 權限；依角色 UUID 批次查詢。 |
 | | `PUT /{id}` | `/role/{id}` | `/api/role/{id}` | **Protected** | `Edit` 權限；可覆蓋功能綁定。 |
 | | `DELETE /{id}` | `/role/{id}` | `/api/role/{id}` | **Protected** | `Edit` 權限。 |
-| | `POST /functionBindRole` | `/role/functionBindRole` | `/api/role/functionBindRole` | **Protected** | `Edit` 權限。 |
-| | `POST /roleBindUser` | `/role/roleBindUser` | `/api/role/roleBindUser` | **Protected** | `Edit` 權限。 |
-| | `POST /roleUnbindUser` | `/role/roleUnbindUser` | `/api/role/roleUnbindUser` | **Protected** | `Edit` 權限。 |
-| | `POST /userUnbindRole` | `/role/userUnbindRole` | `/api/role/userUnbindRole` | **Protected** | `Edit` 權限。 |
-| | `POST /functionUnbindRole` | `/role/functionUnbindRole` | `/api/role/functionUnbindRole` | **Protected** | `Edit` 權限。 |
-| | `POST /getFunctionByRole` | `/role/getFunctionByRole` | `/api/role/getFunctionByRole` | **Protected** | `View` 權限。 |
-| | `POST /getRoleByFunction` | `/role/getRoleByFunction` | `/api/role/getRoleByFunction` | **Protected** | `View` 權限。 |
-| | `POST /getRoleByUser` | `/role/getRoleByUser` | `/api/role/getRoleByUser` | **Protected** | `View` 權限。 |
-| | `POST /getUserByRole` | `/role/getUserByRole` | `/api/role/getUserByRole` | **Protected** | `View` 權限。 |
+| | `GET /{id}/functions` | `/role/{id}/functions` | `/api/role/{id}/functions` | **Protected** | `View` 權限（查詢角色已綁定功能清單）。 |
+| | `GET /{id}/users` | `/role/{id}/users` | `/api/role/{id}/users` | **Protected** | `View` 權限（查詢擁有該角色之使用者清單）。 |
+| | `POST /{id}/users` | `/role/{id}/users` | `/api/role/{id}/users` | **Protected** | `Edit` 權限（批次將使用者加入角色）。 |
+| | `DELETE /{id}/users` | `/role/{id}/users` | `/api/role/{id}/users` | **Protected** | `Edit` 權限（批次移除角色下指定使用者）。 |
 | | `POST /search` | `/role/search` | `/api/role/search` | **Protected** | `View` 權限。 |
 | `com.example.BackendArchitectureLab.Controller.FunctionController` | `POST /` | `/function` | `/api/function` | **Protected** | `Edit` 權限。 |
 | | `PUT /{id}` | `/function/{id}` | `/api/function/{id}` | **Protected** | `Edit` 權限。 |
@@ -578,6 +581,9 @@ erDiagram
 | | `GET /{id}` | `/function/{id}` | `/api/function/{id}` | **Protected** | `View` 權限。 |
 | | `POST /batch-query` | `/function/batch-query` | `/api/function/batch-query` | **Protected** | `View` 權限。 |
 | | `GET /stream` | `/function/stream` | `/api/function/stream` | **Protected** | `View` 權限（響應式分塊 SSE 串流）。 |
+| | `GET /{id}/roles` | `/function/{id}/roles` | `/api/function/{id}/roles` | **Protected** | `View` 權限（查詢已綁定此功能之角色清單）。 |
+| | `POST /{id}/roles` | `/function/{id}/roles` | `/api/function/{id}/roles` | **Protected** | `Edit` 權限（批次綁定功能至角色）。 |
+| | `DELETE /{id}/roles` | `/function/{id}/roles` | `/api/function/{id}/roles` | **Protected** | `Edit` 權限（批次解除功能與角色綁定）。 |
 | | `POST /batch` | `/function/batch` | `/api/function/batch` | **Protected** | `Edit` 權限；批次變更功能。 |
 | | `POST /search` | `/function/search` | `/api/function/search` | **Protected** | `View` 權限。 |
 | `com.example.BackendArchitectureLab.Controller.PermissionInternalController` | `GET /all` | `/role/inner/all` | *Gateway 阻擋* | **Internal** | Feign 獲取全部角色。 |
@@ -623,10 +629,10 @@ erDiagram
 | | `PUT /{projectId}` | `/project/personal/{projectId}` | `/api/project/personal/{projectId}` | **Protected** | `Edit` 權限（個人專案修改）。 |
 | | `DELETE /{projectId}` | `/project/personal/{projectId}` | `/api/project/personal/{projectId}` | **Protected** | `Edit` 權限（個人專案刪除）。 |
 | | `GET /{projectId}/skills` | `/project/personal/{projectId}/skills` | `/api/project/personal/{projectId}/skills` | **Protected** | `View` 權限。 |
-| | `POST /{projectId}/skill/bind` | `/project/personal/{projectId}/skill/bind` | `/api/project/personal/{projectId}/skill/bind` | **Protected** | `Edit` 權限。 |
+| | `POST /{projectId}/skills` | `/project/personal/{projectId}/skills` | `/api/project/personal/{projectId}/skills` | **Protected** | `Edit` 權限（個人專案綁定技能）。 |
 | | `PUT /{projectId}/skill/{skillId}/level` | `/project/personal/{projectId}/skill/{skillId}/level` | `/api/project/personal/{projectId}/skill/{skillId}/level` | **Protected** | `Edit` 權限。 |
 | | `DELETE /{projectId}/skill/{skillId}` | `/project/personal/{projectId}/skill/{skillId}` | `/api/project/personal/{projectId}/skill/{skillId}` | **Protected** | `Edit` 權限。 |
-| `com.example.BackendArchitectureLab.Controller.ProjectManagementController` | `POST /bindSkill` | `/project/bindSkill` | `/api/project/bindSkill` | **Protected** | `Edit` 權限。 |
+| `com.example.BackendArchitectureLab.Controller.ProjectManagementController` | `POST /{projectId}/skills` | `/project/{projectId}/skills` | `/api/project/{projectId}/skills` | **Protected** | `Edit` 權限（管理端綁定專案技能）。 |
 | | `GET /{projectId}/member-skills` | `/project/{projectId}/member-skills` | `/api/project/{projectId}/member-skills` | **Protected** | `View` 權限。 |
 | `com.example.BackendArchitectureLab.Controller.ProjectAdminController` | `POST /user-project/rebind` | `/project/admin/bindings/user-project/rebind` | `/api/project/admin/bindings/user-project/rebind` | **Protected** | `Edit` 權限（覆蓋式綁定）。 |
 | | `POST /user-skill/rebind` | `/project/admin/bindings/user-skill/rebind` | `/api/project/admin/bindings/user-skill/rebind` | **Protected** | `Edit` 權限。 |
@@ -667,10 +673,11 @@ erDiagram
 | | `DELETE /{jobPostingId}` | `/user/bindings/job/{jobPostingId}` | `/api/user/bindings/job/{jobPostingId}` | **Protected** | 當前登入使用者取消收藏。 |
 | | `GET ` | `/user/bindings/job` | `/api/user/bindings/job` | **Protected** | 查詢當前登入使用者收藏職缺清單。 |
 
-#### (5) backend-external-api-service (埠號: 8007, 路由: `/api/stt/**`, `/api/ai/**`, `/api/external/**`, `/api/voice-uploads/**`)
+#### (5) backend-external-api-service (埠號: 8007, 路由: `/api/stt/**`, `/api/ai/**`, `/api/external/**`, `/api/voice-uploads/**`, `/api/meals/**`)
 | Controller 類別名稱 | HTTP 方法與子路徑 | 內部直接路徑 | Gateway 對外路徑 | 端點類型 | 權限需求 / 說明 |
 |---|---|---|---|:---:|---|
-| `com.example.BackendArchitectureLab.Controller.DiaryController` | `GET /` | `/external/diary` | `/api/external/diary` | **Protected** | 查詢當前使用者語音日記。 |
+| `com.example.BackendArchitectureLab.Controller.DiaryController` | `POST /search` | `/external/diary/search` | `/api/external/diary/search` | **Protected** | `View` 權限（本人語音日記分頁搜尋）。 |
+| | `GET /stream` | `/external/diary/stream` | `/api/external/diary/stream` | **Protected** | `View` 權限（本人語音日記分塊 SSE 串流）。 |
 | `com.example.BackendArchitectureLab.Controller.ConfigController` | `POST /search` | `/external/config/search` | `/api/external/config/search` | **Protected** | `View` 權限（動態條件分頁搜尋）。 |
 | | `GET /stream` | `/external/config/stream` | `/api/external/config/stream` | **Protected** | `View` 權限（響應式分塊 SSE 串流）。 |
 | | `GET /status` | `/external/config/status` | `/api/external/config/status` | **Protected** | `View` 權限（外部平台執行時狀態探針）。 |
@@ -682,54 +689,70 @@ erDiagram
 | `com.example.BackendArchitectureLab.Controller.DiscordManagementController` | `POST /sessions/search` | `/external/discord/sessions/search` | `/api/external/discord/sessions/search` | **Protected** | `View` 權限（會話動態條件分頁搜尋）。 |
 | | `GET /sessions/stream` | `/external/discord/sessions/stream` | `/api/external/discord/sessions/stream` | **Protected** | `View` 權限（會話響應式分塊 SSE 串流）。 |
 | | `GET /sessions/{id}` | `/external/discord/sessions/{id}` | `/api/external/discord/sessions/{id}` | **Protected** | `View` 權限（單筆會話明細）。 |
-| | `GET /sessions/{id}/messages` | `/external/discord/sessions/{id}/messages` | `/api/external/discord/sessions/{id}/messages` | **Protected** | `View` 權限（按需調閱歷史訊息）。 |
+| | `GET /sessions/{id}/messages` | `/external/discord/sessions/{id}/messages` | `/api/external/discord/sessions/{id}/messages` | **Protected** | `View` 權限（有界分頁調閱歷史訊息 `PageResult`）。 |
 | | `PATCH /sessions/{id}/toggle` | `/external/discord/sessions/{id}/toggle` | `/api/external/discord/sessions/{id}/toggle` | **Protected** | `Edit` 權限（切換啟用狀態）。 |
 | | `DELETE /sessions/{id}` | `/external/discord/sessions/{id}` | `/api/external/discord/sessions/{id}` | **Protected** | `Edit` 權限（刪除會話與歷史訊息）。 |
 | | `POST /subscriptions/search` | `/external/discord/subscriptions/search` | `/api/external/discord/subscriptions/search` | **Protected** | `View` 權限（訂閱動態條件分頁搜尋）。 |
 | | `GET /subscriptions/stream` | `/external/discord/subscriptions/stream` | `/api/external/discord/subscriptions/stream` | **Protected** | `View` 權限（訂閱響應式分塊 SSE 串流）。 |
 | | `DELETE /subscriptions/{id}` | `/external/discord/subscriptions/{id}` | `/api/external/discord/subscriptions/{id}` | **Protected** | `Edit` 權限（刪除訂閱）。 |
-| `com.example.BackendArchitectureLab.Controller.VoiceUploadController` | `POST /` | `/api/voice-uploads` | `/api/voice-uploads` | **Protected** | 上傳使用者語音檔案。 |
+| `com.example.BackendArchitectureLab.Controller.VoiceUploadController` | `POST /` | `/api/voice-uploads` | `/api/voice-uploads` | **Protected** | 上傳使用者語音紀錄（`CreateVoiceUploadRequest`）。 |
 | | `GET /{id}` | `/api/voice-uploads/{id}` | `/api/voice-uploads/{id}` | **Protected** | 取得特定語音上傳狀態與明細。 |
 | | `POST /current/search` | `/api/voice-uploads/current/search` | `/api/voice-uploads/current/search` | **Protected** | 搜尋當前使用者之語音上傳紀錄。 |
-| | `POST /{id}/translations` | `/api/voice-uploads/{id}/translations` | `/api/voice-uploads/{id}/translations` | **Protected** | 執行/新增語音轉譯任務。 |
+| | `POST /{id}/translations` | `/api/voice-uploads/{id}/translations` | `/api/voice-uploads/{id}/translations` | **Protected** | 新增語音轉譯紀錄（`CreateVoiceTranslationRequest`）。 |
 | | `GET /{id}/translations` | `/api/voice-uploads/{id}/translations` | `/api/voice-uploads/{id}/translations` | **Protected** | 取得轉譯多語系結果。 |
-| `com.example.BackendArchitectureLab.Controller.UsageController` | `GET /` | `/external/usage` | `/api/external/usage` | **Protected** | 查詢 API 呼叫用量記錄。 |
-| | `GET /summary` | `/external/usage/summary` | `/api/external/usage/summary` | **Protected** | 取得 API 用量與成本統計摘要。 |
-| `com.example.BackendArchitectureLab.Controller.TtsRefAudioController` | `POST /external/tts/ref-audio` | `/external/tts/ref-audio` | `/api/external/tts/ref-audio` | **Public** | 上傳 GPT-SoVITS 參考音訊 (`@Ignore`)。 |
-| `com.example.BackendArchitectureLab.Controller.SttController` | `POST /whisper` | `/stt/whisper` | `/api/stt/whisper` | **Protected** | 指定 Faster-Whisper 轉錄。 |
-| | `POST /sensevoice` | `/stt/sensevoice` | `/api/stt/sensevoice` | **Protected** | 指定 SenseVoice 轉錄。 |
-| `com.example.BackendArchitectureLab.Controller.LineWebhookController` | `POST /external/line/callback` | `/external/line/callback` | `/api/external/line/callback` | **Public** | LINE 女友機器人 Webhook 回呼 (`@Ignore`)。 |
-| | `POST /external/line/diary/callback` | `/external/line/diary/callback` | `/api/external/line/diary/callback` | **Public** | LINE 語音日記 Webhook 回呼 (`@Ignore`)。 |
+| `com.example.BackendArchitectureLab.Controller.UsageController` | `POST /search` | `/external/usage/search` | `/api/external/usage/search` | **Protected** | `ExternalApi/ApiUsage/View` 管理權限（分頁搜尋 API 用量記錄）。 |
+| | `GET /stream` | `/external/usage/stream` | `/api/external/usage/stream` | **Protected** | `ExternalApi/ApiUsage/View` 管理權限（分塊 SSE 串流）。 |
+| | `GET /summary` | `/external/usage/summary` | `/api/external/usage/summary` | **Protected** | `ExternalApi/ApiUsage/View` 管理權限（資料庫聚合統計摘要）。 |
+| `com.example.BackendArchitectureLab.Controller.TtsRefAudioController` | `POST /external/tts/ref-audio` | `/external/tts/ref-audio` | `/api/external/tts/ref-audio` | **Protected** | `ExternalApi/TtsRefAudio/Edit` 管理權限（multipart `file` + 聲紋識別碼白名單正則 + WAV 魔數與大小驗證）。 |
+| `com.example.BackendArchitectureLab.Controller.SttController` | `POST /whisper` | `/stt/whisper` | `/api/stt/whisper` | **Protected** | `ExternalApi/SpeechToText/Edit` 權限（指定 Faster-Whisper，失敗 503 fail-fast 不切換）。 |
+| | `POST /sensevoice` | `/stt/sensevoice` | `/api/stt/sensevoice` | **Protected** | `ExternalApi/SpeechToText/Edit` 權限（指定 SenseVoice，失敗 503 fail-fast 不切換）。 |
+| `com.example.BackendArchitectureLab.Controller.LearnController` | `POST /{lan}/{mode}` | `/stt/v1/{lan}/{mode}` | `/api/stt/v1/{lan}/{mode}` | **Protected** | `ExternalApi/SpeechToText/Edit` 權限（通用 STT 雙向單次備援，回傳 `engineUsed`/`degraded` + 拼音注音）。 |
+| `com.example.BackendArchitectureLab.Controller.AiController` | `POST /chat` | `/ai/chat` | `/api/ai/chat` | **Protected** | `ExternalApi/Ai/Edit` 權限（同步對話門面 -> Python/Ollama，獨立 `sidecarChatCircuitBreaker`）。 |
+| | `POST /tts` | `/ai/tts` | `/api/ai/tts` | **Protected** | `ExternalApi/Ai/Edit` 權限（語音合成門面 -> Python TTS，獨立 `sidecarSpeechCircuitBreaker`）。 |
+| `com.example.BackendArchitectureLab.Controller.AiStreamController` | `POST /chat` | `/ai/stream/chat` | `/api/ai/stream/chat` | **Protected** | `ExternalApi/Ai/Edit` 權限（SSE 串流 AI 對話，首回應與分塊閒置逾時分離）。 |
+| `com.example.BackendArchitectureLab.Controller.AiInternalController` | `POST /analyze-jobs` | `/ai/inner/analyze-jobs` | *Gateway 阻擋* | **Internal** | 內部 Feign 呼叫記憶體態 `AiModelPool` 雲端模型池分析職缺。 |
+| `com.example.BackendArchitectureLab.Controller.LineWebhookController` | `POST /external/line/callback` | `/external/line/callback` | `/api/external/line/callback` | **Public** | LINE 女友機器人簽章驗證 Webhook 回呼 (`@Ignore`)。 |
+| | `POST /external/line/diary/callback` | `/external/line/diary/callback` | `/api/external/line/diary/callback` | **Public** | LINE 語音日記簽章驗證 Webhook 回呼 (`@Ignore`)。 |
+| | `POST /external/line/meals/callback` | `/external/line/meals/callback` | `/api/external/line/meals/callback` | **Public** | LINE 個人餐點簽章驗證 Webhook 回呼 (`@Ignore`)。 |
 | | `GET /external/public/audio/stream/{fileName}` | `/external/public/audio/stream/{fileName}` | `/api/external/public/audio/stream/{fileName}` | **Public** | LINE 音訊公開串流播放端點 (`@Ignore`)。 |
-| `com.example.BackendArchitectureLab.Controller.LearnController` | `POST /{lan}/{mode}` | `/stt/v1/{lan}/{mode}` | `/api/stt/v1/{lan}/{mode}` | **Protected** | 語音轉文字 + 本地 NLP 拼音注音轉換。 |
-| `com.example.BackendArchitectureLab.Controller.AiStreamController` | `POST /chat` | `/ai/stream/chat` | `/api/ai/stream/chat` | **Protected** | 需登入；以 SSE 串流回傳 AI 對話，支援取消連線。 |
-| `com.example.BackendArchitectureLab.Controller.AiInternalController` | `POST /analyze-jobs` | `/ai/inner/analyze-jobs` | *Gateway 阻擋* | **Internal** | Feign 多模型瀑布分析職缺資料。 |
+| `com.example.BackendArchitectureLab.Controller.MealController` | `POST /`、`POST /search`、`GET /stream`、`GET /{id}`、`PATCH /{id}`、`DELETE /{id}` | `/meals/**` | `/api/meals/**` | **Protected** | `ExternalApi/Meal/{View,Edit}` 個人餐點聚合根雙軌查詢與 CRUD。 |
+| | `POST /{mealId}/photos`、`GET /photos/{photoId}`、`DELETE /photos/{photoId}`、`POST /photos/import-batch` | `/meals/**` | `/api/meals/**` | **Protected** | `ExternalApi/Meal/{View,Edit}` 私有餐點照片上傳、代理串流與批次匯入。 |
+| | `POST /{mealId}/items`、`PATCH /{mealId}/items/{itemId}`、`DELETE /{mealId}/items/{itemId}` | `/meals/**` | `/api/meals/**` | **Protected** | `ExternalApi/Meal/Edit` 餐點品項明細維護。 |
+| | `GET /preferences`、`PUT /preferences`、`POST /recommendations`、`POST /recommendations/{id}/feedback` | `/meals/**` | `/api/meals/**` | **Protected** | `ExternalApi/Meal/{View,Edit}` 飲食偏好、推薦抽籤與回饋。 |
+| | `POST /places/candidates`、`POST /line/bind-code`、`GET /line/binding`、`PATCH /line/notifications`、`DELETE /line/binding` | `/meals/**` | `/api/meals/**` | **Protected** | `ExternalApi/Meal/{View,Edit}` Google 地點候選查詢與個人 LINE 帳號綁定／通知設定（共 22 個 `/meals` 端點）。 |
 
-#### (6) backend-alert-service (埠號: 8008, 路由: `/api/alertCheckLimit/**`, `/api/aquarkData/**`, `/api/cache-stats`)
+#### (6) backend-alert-service (埠號: 8008, 路由: `/api/alertCheckLimit/**`, `/api/aquarkData/**`, `/api/incidents/**`, `/api/cache-stats`)
 | Controller 類別名稱 | HTTP 方法與子路徑 | 內部直接路徑 | Gateway 對外路徑 | 端點類型 | 權限需求 / 說明 |
 |---|---|---|---|:---:|---|
-| `com.example.BackendArchitectureLab.Controller.AlertCheckLimitController` | `POST /` | `/alertCheckLimit` | `/api/alertCheckLimit` | **Protected** | `Edit` 權限。 |
+| `com.example.BackendArchitectureLab.Controller.AlertCheckLimitController` | `POST /` | `/alertCheckLimit` | `/api/alertCheckLimit` | **Protected** | `Edit` 權限（`CreateAlertCheckLimitRequest`，`Double limitValue` 必填）。 |
 | | `GET /stream` | `/alertCheckLimit/stream` | `/api/alertCheckLimit/stream` | **Protected** | `View` 權限（響應式分塊 SSE 串流）。 |
-| | `PUT /{id}` | `/alertCheckLimit/{id}` | `/api/alertCheckLimit/{id}` | **Protected** | `Edit` 權限。 |
+| | `PUT /{id}` | `/alertCheckLimit/{id}` | `/api/alertCheckLimit/{id}` | **Protected** | `Edit` 權限（`UpdateAlertCheckLimitRequest`）。 |
 | | `DELETE /{id}` | `/alertCheckLimit/{id}` | `/api/alertCheckLimit/{id}` | **Protected** | `Edit` 權限。 |
 | | `GET /{id}` | `/alertCheckLimit/{id}` | `/api/alertCheckLimit/{id}` | **Protected** | `View` 權限。 |
 | | `POST /batch-query` | `/alertCheckLimit/batch-query` | `/api/alertCheckLimit/batch-query` | **Protected** | `View` 權限。 |
 | | `POST /search` | `/alertCheckLimit/search` | `/api/alertCheckLimit/search` | **Protected** | `View` 權限。 |
-| `com.example.BackendArchitectureLab.Controller.AquarkDataController` | `POST /search` | `/aquarkData/search` | `/api/aquarkData/search` | **Protected** | `View` 權限（動態條件分頁搜尋）。 |
+| `com.example.BackendArchitectureLab.Controller.AquarkDataController` | `POST /search` | `/aquarkData/search` | `/api/aquarkData/search` | **Protected** | `View` 權限（16 欄位業務白名單動態條件分頁搜尋）。 |
 | | `GET /stream` | `/aquarkData/stream` | `/api/aquarkData/stream` | **Protected** | `View` 權限（響應式分塊 SSE 串流）。 |
-| | `GET /getColumnNameList` | `/aquarkData/getColumnNameList` | `/api/aquarkData/getColumnNameList` | **Protected** | `View` 權限。 |
-| | `POST /getAverage` | `/aquarkData/getAverage` | `/api/aquarkData/getAverage` | **Public** | 計算數值平均值 (`@Ignore`)。 |
+| | `GET /columns` | `/aquarkData/columns` | `/api/aquarkData/columns` | **Protected** | `View` 權限（取得水情業務欄位白名單）。 |
+| | `POST /averages` | `/aquarkData/averages` | `/api/aquarkData/averages` | **Protected** | `View` 權限（`AquarkAverageQuery` 時間區間平均值，接 `aquarkDataAvg` 快取與寫入自動失效）。 |
+| `com.example.BackendArchitectureLab.Controller.OperationalIncidentController` | `POST /search` | `/incidents/search` | `/api/incidents/search` | **Protected** | `Alert/OperationalIncident/View` 管理權限（維運事件分頁搜尋）。 |
+| | `GET /stream` | `/incidents/stream` | `/api/incidents/stream` | **Protected** | `Alert/OperationalIncident/View` 管理權限（維運事件分塊 SSE 串流）。 |
+| | `GET /{id}` | `/incidents/{id}` | `/api/incidents/{id}` | **Protected** | `Alert/OperationalIncident/View` 管理權限（單筆明細、遮蔽樣本、通知嘗試、DLT 與稽核紀錄）。 |
+| | `POST /{id}/acknowledge` | `/incidents/{id}/acknowledge` | `/api/incidents/{id}/acknowledge` | **Protected** | `Alert/OperationalIncident/Edit` 管理權限（確認知悉降低通知頻率，不等於已修復）。 |
+| | `POST /{id}/resolve` | `/incidents/{id}/resolve` | `/api/incidents/{id}/resolve` | **Protected** | `Alert/OperationalIncident/Edit` 管理權限（人工結案，不提供跨服務通用業務重放）。 |
+| | `POST /{id}/notifications/resend` | `/incidents/{id}/notifications/resend` | `/api/incidents/{id}/notifications/resend` | **Protected** | `Alert/OperationalIncident/Edit` 管理權限（僅手動重送維運通知）。 |
+| `com.example.BackendArchitectureLab.Controller.OperationalIncidentInternalController` | `POST /report` | `/incidents/inner/report` | *Gateway 阻擋* | **Internal** | 內部各來源專屬高熵 `X-Incident-Reporter-Token` 常數時間認證回報。 |
 | `com.example.BackendArchitectureLab.Controller.CacheStatsController` | `GET /` | `/cache-stats` | `/api/cache-stats` | **Protected** | 查詢全微服務聚合之快取指標與命中率。 |
 
-#### (7) backend-ai-py (FastAPI 側車, 埠號: 5001, 僅供 Java 微服務內部調用)
+#### (7) backend-ai-py (FastAPI 按需純內部側車, 埠號: 5001, 常態可關閉，僅供 Java 微服務內部或本機直連調用，Gateway 已移除裸直通)
 | 模組 / Router | HTTP 方法與子路徑 | 內部直接路徑 | 對外狀態 | 說明 |
 |---|---|---|:---:|---|
-| `main.py` | `GET /health` | `/health` | **Public** | 側車健康檢查端點。 |
-| `routers/stt.py` | `POST /stt` | `/stt` | **Internal** | 預設 STT 轉錄端點（接收 MinIO Object Key）。 |
-| | `POST /stt/whisper` | `/stt/whisper` | **Internal** | 指定 Faster-Whisper 推論。 |
-| | `POST /stt/sensevoice` | `/stt/sensevoice` | **Internal** | 指定 SenseVoice 離線純 CPU 推論。 |
+| `main.py` | `GET /health` | `/health` | **Internal** | 側車內部健康檢查端點（推論移出事件迴圈，推論期間保持可回應）。 |
+| `routers/stt.py` | `POST /stt` | `/stt` | **Internal** | 通用 STT 轉錄端點（有界執行緒池槽位保護、雙向單次備援，回傳 `engineUsed`/`degraded`，損壞音訊 400 `INVALID_AUDIO`）。 |
+| | `POST /stt/whisper` | `/stt/whisper` | **Internal** | 指定 Faster-Whisper 推論（故障時 503 fail-fast 不切換）。 |
+| | `POST /stt/sensevoice` | `/stt/sensevoice` | **Internal** | 指定 SenseVoice 推論（故障時 503 fail-fast 不切換）。 |
 | `routers/tts.py` | `POST /tts` | `/tts` | **Internal** | 語音合成（GPT-SoVITS 音色克隆 / Sherpa 備援）。 |
-| `routers/chat.py` | `POST /chat` | `/chat` | **Internal** | Ollama LLM 對話推論（支援 SSE 串流）。 |
+| `routers/chat.py` | `POST /chat` | `/chat` | **Internal** | Ollama LLM 對話推論（支援同步與 SSE 串流）。 |
 
 ---
 
@@ -848,10 +871,12 @@ sequenceDiagram
 
 | Topic 名稱 | 發布者 (Publisher) | 消費者 (Consumer) | 說明與用途 |
 |---|---|---|---|
-| **`socketSend`** | `AlarmKafkaPublisher` (`alert-service`) | `KafkaConsumerService` (`alert-service`, group: `myGroup`) | 即時水情告警推播至前端 WebSocket。 |
+| **`socketSend`** | `AlarmKafkaPublisher` (`alert-service`) | `KafkaConsumerService` (`alert-service`, group: `myGroup`) | 即時水情告警發布與消費（固定 Consumer Group `myGroup`：單實例內向所有 WebSocket 連線推播，多實例部署時為競爭消費）。 |
+| **`socketSend.DLT`** | `KafkaConfig` `DeadLetterPublishingRecoverer` | `OperationalDltConsumerService` (`alert-service`) | `socketSend` 反序列化或消費重試耗盡之死信佇列，以原始 `byte[]` 落庫至維運收件匣並立即安排外部通知。 |
 | **`cache-stats`** | `KafkaCacheStatsPublisher` (`backend-common`) | `CacheStatsConsumer` (`alert-service`, group: `myGroup`) | 快取命中率、Miss 與布隆過濾器阻擋統計聚合至 Redis Hash (`cache:stats:*`)。 |
-| **`transaction-compensation`** | `CompensationPublisherImpl` (`competency-service`) | `CompensationConsumer` (`competency-service`, group: `compensation-group`) | 分散式事務補償事件消費與資料回滾。 |
-| **`transaction-compensation.DLT`** | `KafkaCompensationConfig` 死信發布器 | 人工運維介入 | 永久不可重試（如版本不相容）或重試耗盡之死信佇列。 |
+| **`cache-stats.DLT`** | `KafkaConfig` `DeadLetterPublishingRecoverer` | `OperationalDltConsumerService` (`alert-service`) | `cache-stats` 死信佇列，採分窗計數達門檻才發送外部通知，避免遙測零星雜訊洗版。 |
+| **`transaction-compensation`** | `CompensationPublisherImpl` (`competency-service`) | `CompensationConsumer` (`competency-service`, group: `compensation-group`) | 分散式事務補償事件消費與資料回滾（注：`ExternalSyncServiceImpl` 外部職能同步轉接器目前預設 `external-sync.enabled=false` 停用，待選定接收端契約後啟用）。 |
+| **`transaction-compensation.DLT`** | `KafkaCompensationConfig` 死信發布器 | 來源 `DEAD` 本地同交易寫入 `operational_incident_outbox` | 永久不可重試或重試耗盡之補償死信，由來源服務背景回報至 `alert-service` 維運收件匣，業務復原責任留在 `competency-service`。 |
 
 ---
 
@@ -1017,7 +1042,7 @@ sequenceDiagram
 
 # 八、 WebSocket 即時告警架構 (Alert WebSocket)
 
-告警服務使用 `com.example.BackendArchitectureLab.WebSocket.AlarmWebSocketHandler`（Spring `TextWebSocketHandler`），透過 `com.example.BackendArchitectureLab.WebSocket.AlarmReactiveSink` 訂閱事件。每個連線各自訂閱，慢消費者以 `onBackpressureDrop` 丟棄事件；每 30 秒發送 Ping，關閉連線時釋放告警與保活訂閱。Gateway 採 WebFlux／Reactor Netty，不代表告警服務也改用 Netty WebSocket Handler。
+告警服務使用 `com.example.BackendArchitectureLab.WebSocket.AlarmWebSocketHandler`（`/ws/alarm`）與 `IncidentWebSocketHandler`（`/ws/incidents`），分別透過 `AlarmReactiveSink` 與 `IncidentReactiveSink` 在**單一 `alert-service` 實例內**向已連線訂閱者分發事件（`KafkaConsumerService` 使用固定 Consumer Group `myGroup`，若未來橫向擴展為多實例則屬競爭消費，並非跨節點廣播；斷線重連以 HTTP API 重新查詢為準）。每個連線各自訂閱，慢消費者以 `onBackpressureDrop` 丟棄事件；每 30 秒發送 Ping，關閉連線時釋放訂閱。Gateway 採 WebFlux／Reactor Netty，不代表告警服務也改用 Netty WebSocket Handler。
 
 ```mermaid
 sequenceDiagram
@@ -1037,13 +1062,13 @@ sequenceDiagram
     Timer ->> Aquark: 定時拉取即時感測水質數據
     Aquark -->> Service: 回傳水溫、pH、溶氧量、濁度數據
     Service ->> DB: 寫入/更新 aquark_data 時序記錄
-    Service ->> LimitCache: 取得 alert_check_limit 監控閥值
+    Service ->> LimitCache: 批次取得 alert_check_limit 監控閥值 Map
     Service ->> Service: 比對數值是否超出正常警戒上限
     
     alt 數值異常超過閥值
         Service ->> KafkaPub: 觸發告警事件
         KafkaPub ->> Kafka: 發布 AlarmEvent 至 Topic "socketSend"
-        Kafka ->> Consumer: 叢集各節點廣播消費
+        Kafka ->> Consumer: 固定群組 myGroup 消費（單實例內分發）
         Consumer ->> Sink: tryEmitNext(alarmEvent)
         Sink -->> WS: asFlux() 向各連線訂閱者分發
         WS ->> Frontend: 推送 WebSocket JSON 告警通知
@@ -1311,28 +1336,28 @@ docker compose --project-directory . -f docker/compose/prototype.yaml ps
 - [x] GitLab CI 多階段管線整合 (`.gitlab-ci.yml` 靜態分析、單元測試、建置驗證)
 
 ### Architecture & Distributed Patterns
-- [x] Transactional Outbox Pattern (`compensation_outbox_event`)
+- [x] Transactional Outbox Pattern (`compensation_outbox_event`、`meal_line_notification_outbox`、`operational_incident_outbox`)
 - [x] Redisson Distributed Mutex Lock (六層快取防穿透)
 - [x] Lease-based Fencing Token 租約控制與 CAS 狀態機
-- [x] SAGA 分散式事務補償與自動還原閉環
-- [x] Event-Driven Architecture (Kafka 4 大主題)
-- [x] Optimistic Locking 併發控制 (`@Version` 樂觀鎖版本防護，`User` 與 `BotConfig` 核心聚合根)
-- [x] Resilience4j Circuit Breaker 斷路降級回退 (API Gateway 整合 `GatewayFallbackController` 防雪崩)
-- [x] Near-Cache & Fail-Closed 授權防雪崩 (Caffeine 本機快取 + `ObjectProvider` 動態感知)
+- [x] SAGA 分散式事務補償與自動還原閉環（`ExternalSyncServiceImpl` 外部同步轉接器預設停用，待接收端契約定案後啟用）
+- [x] Event-Driven Architecture & Operational Incident Inbox (Kafka 雙死信佇列 `socketSend.DLT`／`cache-stats.DLT` 原始位元組隔離與跨服務維運收件匣)
+- [x] Optimistic Locking 併發控制 (`@Version` 樂觀鎖版本防護，`User`、`Project` 與 `BotConfig` 核心聚合根)
+- [x] Resilience4j 四層故障域斷路隔離 (一般業務 `10s`、側車對話 `70s`、雲端模型池 `180s`、側車語音 `310s` + `GatewayFallbackController`)
+- [x] Near-Cache & Fail-Closed 授權防雪崩 (Caffeine 本機快取 + `PermissionFeignConfig` 短逾時預算)
 
 ### Quality & Benchmark
-- [x] Unit Test + JaCoCo Coverage Check (BUNDLE >= 80%)
+- [x] Unit Test + JaCoCo Coverage Check (BUNDLE >= 80%，核心業務 Service／Exception／AOP 納入計量)
 - [x] Testcontainers 端到端整合測試 (PostgreSQL 16, Kafka KRaft, Redis 7 共享容器)
-- [x] Toxiproxy 確定性混沌工程驗證 (`BaseChaosIntegrationTest` 網路延遲與中斷模擬)
-- [x] Pre-commit 本地確定性規範守門防線 (`check_local.py` 強制 0 違規)
-- [x] Grafana k6 + JMeter 50/200/500 階梯式高併發壓力測試與四象限效能對照 (快取開關 × 虛擬執行緒開關)
+- [x] Toxiproxy 確定性混沌工程驗證 (`CompensationChaosIT`：Outbox 租約過期搶佔、陳舊 Worker Fencing Token 拒絕、PostgreSQL 網路斷線與恢復)
+- [x] Pre-commit 本地確定性規範守門防線 (`check_local.py` 強制 0 違規，含禁 Inbound VO、禁 RPC 動詞路由、禁外部 HTTP 無逾時、禁 Service 無界查詢)
+- [x] Grafana k6（主基準，另附 JMeter 腳本）50/200/500 階梯式單機壓測與四象限對照（60 組 HTTP 錯誤率 0.00%，高併發單機延遲超出嚴格 SLO threshold 門檻已如實記錄於報告）
 - [x] GitHub Actions 雙軌 CI + AI Code Review
 
 ### AI Integration
-- [x] Faster-Whisper / SenseVoice 雙引擎語音辨識 (STT)
-- [x] GPT-SoVITS / Sherpa-ONNX 雙引擎語音合成 (TTS)
-- [x] PyAnnote 語者分離 Conda 獨立子進程隔離
-- [x] 多模型瀑布級聯降級 (Gemini 3.8/3.7 Flash → Groq → DeepSeek → GitHub Models)
-- [x] LINE / Discord 雙平台智慧助理與語音串流
-- [x] 整合二維金鑰冷卻機制與 Gemini 3.8 Flash 最高優先級模型池
+- [x] Faster-Whisper / SenseVoice 語音辨識（按需啟動純內部側車，經 Java JWT 門面存取；通用端點支援雙向單次有條件備援並回傳 `engineUsed`/`degraded`，指定引擎 Fail-Fast）
+- [x] GPT-SoVITS / Sherpa-ONNX 語音合成 (TTS) 與受保護參考聲紋管理
+- [x] PyAnnote 語者分離 Conda 獨立子進程隔離（含剩餘時間預算與逾時強制終止程序樹清理）
+- [x] Java 記憶體態 `AiModelPool` 動態模型池（支援 `Retry-After` 冷卻、成功晉升、暫時錯誤快速降級與池層總 deadline 動態收緊單次 HTTP 逾時）
+- [x] LINE / Discord 雙平台智慧助理與語音串流（短交易保存輸入與結果，外部 AI/TTS/推播移出資料庫交易）
+- [x] AI Code Review 二維金鑰冷卻機制與模型池
 - [ ] Milvus 向量檢索與 RAG 知識庫整合

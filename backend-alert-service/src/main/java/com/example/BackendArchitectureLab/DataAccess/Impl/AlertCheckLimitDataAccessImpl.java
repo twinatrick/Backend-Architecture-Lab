@@ -50,6 +50,14 @@ public class AlertCheckLimitDataAccessImpl implements IAlertCheckLimitDataAccess
     }
 
     @Override
+    public List<AlertCheckLimit> findByTableName(String tableName) {
+        if (tableName == null || tableName.isBlank()) {
+            return List.of();
+        }
+        return alertCheckLimitRepository.findByTableName(tableName);
+    }
+
+    @Override
     public AlertCheckLimit save(AlertCheckLimit alertCheckLimit) {
         return alertCheckLimitRepository.save(alertCheckLimit);
     }

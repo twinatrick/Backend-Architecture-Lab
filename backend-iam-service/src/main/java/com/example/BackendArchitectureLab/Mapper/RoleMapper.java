@@ -27,11 +27,6 @@ public interface RoleMapper {
     @Mapping(target = "functionIds", ignore = true)
     RoleVo toSearchVo(Role role);
 
-    @Mapping(target = "userRoles", ignore = true)
-    @Mapping(target = "roleFunctions", ignore = true)
-    @Mapping(target = "functionCount", ignore = true)
-    Role toEntity(RoleVo roleOutVo);
-
     /**
      * CAUTION: This method accesses LAZY-loaded collections (role.getRoleFunctions()).
      * It MUST be called within an active @Transactional context.

@@ -3,8 +3,11 @@ package com.example.BackendArchitectureLab.Timer;
 import com.example.BackendArchitectureLab.Entity.CompensationOutboxEvent;
 import com.example.BackendArchitectureLab.DataAccess.ICompensationOutboxEventDataAccess;
 import com.example.BackendArchitectureLab.Service.ICompensationPublisher;
+import com.example.BackendArchitectureLab.Service.IOperationalIncidentOutboxService;
 import com.example.BackendArchitectureLab.Event.CompensationOutboxDeliveryStatus;
 import com.example.BackendArchitectureLab.Event.CompensationEvent;
+import com.example.BackendArchitectureLab.Util.OperationalDiagnosticSanitizer;
+import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -70,6 +73,8 @@ public class CompensationOutboxWorker {
     private final ICompensationPublisher compensationPublisher;
     private final ObjectMapper objectMapper;
     private final ExecutorService compensationOutboxPublisherPool;
+    private final IOperationalIncidentOutboxService incidentOutboxService;
+    private final TransactionExecutor transactionExecutor;
     private final AtomicBoolean isFlushing = new AtomicBoolean(false);
 
     /**
@@ -244,25 +249,39 @@ public class CompensationOutboxWorker {
                 : (e != null ? e.getClass().getSimpleName() : "Unknown error");
         String errorMessage = truncate(rawMessage);
         if (attempt >= maxAttempts) {
-            int affected = (fencingVersion != null)
-                    ? outboxRepository.markDead(id,
-                            ownerId,
-                            fencingVersion,
-                            CompensationOutboxDeliveryStatus.DEAD,
-                            CompensationOutboxDeliveryStatus.PROCESSING,
-                            errorMessage)
-                    : outboxRepository.markDeadByOwner(id,
-                            ownerId,
-                            CompensationOutboxDeliveryStatus.DEAD,
-                            CompensationOutboxDeliveryStatus.PROCESSING,
-                            errorMessage);
-            if (affected > 0) {
-                log.error("Outbox 事件已達最大重試次數，轉為 DEAD: eventId={}, attempt={}, ownerId={}, fencingVersion={}, cause={}",
-                        eventId, attempt, ownerId, fencingVersion, e != null ? e.toString() : "null");
-            } else {
-                log.warn("Outbox 事件達最大重試次數但租約已被接管，略過 markDead: eventId={}, ownerId={}, fencingVersion={}",
-                        eventId, ownerId, fencingVersion);
-            }
+            Date now = new Date();
+            String errorCode = e == null
+                    ? "UNKNOWN"
+                    : OperationalDiagnosticSanitizer.normalizeErrorCode(e.getClass().getSimpleName());
+            transactionExecutor.runWritable(() -> {
+                int affected = (fencingVersion != null)
+                        ? outboxRepository.markDead(id,
+                                ownerId,
+                                fencingVersion,
+                                CompensationOutboxDeliveryStatus.DEAD,
+                                CompensationOutboxDeliveryStatus.PROCESSING,
+                                errorMessage)
+                        : outboxRepository.markDeadByOwner(id,
+                                ownerId,
+                                CompensationOutboxDeliveryStatus.DEAD,
+                                CompensationOutboxDeliveryStatus.PROCESSING,
+                                errorMessage);
+                if (affected > 0) {
+                    incidentOutboxService.enqueueInCurrentTransaction(
+                            "comp-outbox-dead:" + eventId,
+                            "COMPENSATION_DEAD",
+                            errorCode,
+                            "compensation-outbox",
+                            "補償 Outbox 發佈重試耗盡轉入 DEAD",
+                            "eventId=" + eventId + ", attempt=" + attempt + ", error=" + errorMessage,
+                            now);
+                    log.error("Outbox 事件已達最大重試次數，轉為 DEAD: eventId={}, attempt={}, ownerId={}, fencingVersion={}, cause={}",
+                            eventId, attempt, ownerId, fencingVersion, e != null ? e.toString() : "null");
+                } else {
+                    log.warn("Outbox 事件達最大重試次數但租約已被接管，略過 markDead: eventId={}, ownerId={}, fencingVersion={}",
+                            eventId, ownerId, fencingVersion);
+                }
+            });
         } else {
             long backoff = resolveBackoffSeconds(attempt);
             int affected = (fencingVersion != null)

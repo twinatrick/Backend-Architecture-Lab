@@ -2,6 +2,7 @@ package com.example.BackendArchitectureLab.Vo;
 
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiDto;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiField;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,4 +28,11 @@ public class SttResponseVo {
     @JsonProperty("audio_url")
     @ApiField(description = "來源音訊檔案網址", example = "https://example.com/audio/voice.wav")
     private String audioUrl;
+
+    @JsonAlias("engine_used")
+    @ApiField(description = "實際執行辨識的引擎名稱", example = "whisper")
+    private String engineUsed;
+
+    @ApiField(description = "是否經由備援引擎降級完成", example = "false")
+    private Boolean degraded;
 }

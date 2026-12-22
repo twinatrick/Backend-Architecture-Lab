@@ -5,9 +5,12 @@ import com.example.BackendArchitectureLab.Vo.SttResponseVo;
 import com.example.BackendArchitectureLab.Service.ILearnService;
 import com.example.BackendArchitectureLab.Service.ISttService;
 import com.example.BackendArchitectureLab.Service.Nlp.PhoneticConvertService;
+import com.example.BackendArchitectureLab.Exception.AppException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
 
 @Service
 @RequiredArgsConstructor
@@ -33,15 +36,16 @@ public class LearnService implements ILearnService {
             if (sttResult != null) {
                 vo.setDurationSec(sttResult.getDurationSec());
                 vo.setAudioUrl(sttResult.getAudioUrl());
+                vo.setEngineUsed(sttResult.getEngineUsed());
+                vo.setDegraded(sttResult.getDegraded());
             }
 
             // 2. 轉換拼音/注音/羅馬音
             String phonetic = phoneticConvertService.convert(text, mode, lang);
             vo.setPhonetic(phonetic);
 
-        } catch (Exception e) {
-            e.printStackTrace();
-            vo.setText("音訊處理失敗: " + e.getMessage());
+        } catch (IOException exception) {
+            throw new AppException("AUDIO_READ_FAILED", "無法讀取上傳音訊", 400);
         }
 
         return vo;

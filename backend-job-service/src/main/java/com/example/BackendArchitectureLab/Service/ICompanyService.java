@@ -16,13 +16,11 @@ public interface ICompanyService {
 
     CompanyVo createCompany(CreateCompanyRequest request);
 
-    List<CompanyVo> getAllCompanies();
-
     CompanyVo getCompanyById(String id);
 
     BatchResultVo<CompanyVo> getCompaniesByIds(List<UUID> ids);
 
-    CompanyVo updateCompany(UpdateCompanyRequest request);
+    CompanyVo updateCompany(UUID id, UpdateCompanyRequest request);
 
     void deleteCompany(String id);
 

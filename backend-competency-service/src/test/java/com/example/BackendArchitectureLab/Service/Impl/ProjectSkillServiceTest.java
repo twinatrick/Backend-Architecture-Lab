@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
 import java.util.Map;
@@ -131,7 +132,7 @@ class ProjectSkillServiceTest {
         when(userSkillDataAccess.findByUserId(userId)).thenReturn(List.of());
         when(userProjectDataAccess.findByUserId(userId)).thenReturn(List.of());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        AccessDeniedException exception = assertThrows(AccessDeniedException.class,
                 () -> projectSkillService.bindPersonalProjectSkill(userId, projectId, skillId, levelId));
         assertEquals("Skill is not visible to current user", exception.getMessage());
     }

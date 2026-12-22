@@ -4,6 +4,7 @@ import com.example.BackendArchitectureLab.DataAccess.IUserVoiceUploadDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IVoiceTranslationDataAccess;
 import com.example.BackendArchitectureLab.Entity.UserVoiceUpload;
 import com.example.BackendArchitectureLab.Entity.VoiceTranslation;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.UserVoiceUploadMapper;
 import com.example.BackendArchitectureLab.Mapper.VoiceTranslationMapper;
 import com.example.BackendArchitectureLab.Service.IUserVoiceUploadService;
@@ -66,7 +67,7 @@ public class UserVoiceUploadService implements IUserVoiceUploadService {
     public UserVoiceUploadVo getUploadById(UUID id) {
         return transactionExecutor.executeReadOnly(() -> {
             UserVoiceUpload upload = userVoiceUploadDataAccess.findById(id)
-                    .orElseThrow(() -> new IllegalArgumentException("Voice upload not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Voice upload not found"));
             return uploadMapper.toVo(upload);
         });
     }
@@ -97,7 +98,7 @@ public class UserVoiceUploadService implements IUserVoiceUploadService {
     @CachePut(value = "voiceTranslations", key = "#result.id")
     public VoiceTranslationVo saveTranslation(VoiceTranslationVo vo) {
         UserVoiceUpload upload = userVoiceUploadDataAccess.findById(vo.getVoiceUploadId())
-                .orElseThrow(() -> new IllegalArgumentException("Voice upload not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Voice upload not found"));
 
         VoiceTranslation entity = translationMapper.toEntity(vo);
         entity.setVoiceUpload(upload);

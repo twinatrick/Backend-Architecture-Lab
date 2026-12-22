@@ -4,6 +4,8 @@ import com.example.BackendArchitectureLab.Vo.AudioRecognizeVo;
 import com.example.BackendArchitectureLab.Vo.SttResponseVo;
 import com.example.BackendArchitectureLab.Service.ISttService;
 import com.example.BackendArchitectureLab.Service.Nlp.PhoneticConvertService;
+import com.example.BackendArchitectureLab.Exception.AppException;
+import java.io.IOException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -71,15 +73,22 @@ class LearnServiceTest {
     }
 
     @Test
-    @DisplayName("STT 服務異常或讀取 byte 失敗時應回傳錯誤訊息")
+    @DisplayName("音訊讀取失敗時回傳輸入錯誤，不偽裝成辨識成功")
     void shouldHandleSttError() throws Exception {
-        when(mockFile.getBytes()).thenThrow(new RuntimeException("讀取音訊檔案失敗"));
+        when(mockFile.getBytes()).thenThrow(new IOException("讀取音訊檔案失敗"));
+        AppException exception = assertThrows(AppException.class,
+                () -> learnService.processAudio(mockFile, "zh", "pinyin"));
+        assertEquals(400, exception.getHttpStatus());
+        verifyNoInteractions(sttService, phoneticConvertService);
+    }
 
-        AudioRecognizeVo vo = learnService.processAudio(mockFile, "zh", "pinyin");
-
-        assertNotNull(vo);
-        assertNotNull(vo.getText());
-        assertTrue(vo.getText().contains("音訊處理失敗"));
+    @Test
+    void providerFailureMustNotBecomeSuccessfulRecognition() {
+        when(sttService.recognize(any(), eq("zh"), eq("whisper")))
+                .thenThrow(new IllegalStateException("側車不可用"));
+        assertThrows(IllegalStateException.class,
+                () -> learnService.processAudio(mockFile, "zh", "none", "whisper"));
+        verifyNoInteractions(phoneticConvertService);
     }
 
     @Test
@@ -106,6 +115,8 @@ class LearnServiceTest {
         richResponse.setLanguage("zh");
         richResponse.setDurationSec(3.25);
         richResponse.setAudioUrl("http://localhost:9000/user-audio/presigned-url");
+        richResponse.setEngineUsed("sensevoice");
+        richResponse.setDegraded(Boolean.TRUE);
 
         when(sttService.recognize(any(), any(), any())).thenReturn(richResponse);
 
@@ -114,6 +125,8 @@ class LearnServiceTest {
         assertEquals("你好世界", vo.getText());
         assertEquals(3.25, vo.getDurationSec());
         assertEquals("http://localhost:9000/user-audio/presigned-url", vo.getAudioUrl());
+        assertEquals("sensevoice", vo.getEngineUsed());
+        assertEquals(Boolean.TRUE, vo.getDegraded());
     }
 
     @Test

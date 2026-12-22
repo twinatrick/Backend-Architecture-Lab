@@ -1,8 +1,10 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.CreateFunctionRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateRoleRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserRequest;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import com.example.BackendArchitectureLab.Vo.RoleVo;
-import com.example.BackendArchitectureLab.Vo.UserVo;
 import com.example.BackendArchitectureLab.Service.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -29,37 +31,36 @@ public class InitAndCheckService implements IInitAndCheckService {
     @Override
     public void checkRole() {
         List<RoleVo> roleList = roleService.getRole();
-        RoleVo role = new RoleVo();
         if (!roleList.isEmpty()) {
             if (roleService.getRoleByName("admin") == null) {
-                role.setName("admin");
-                roleService.addRole(role);
+                CreateRoleRequest adminRole = new CreateRoleRequest();
+                adminRole.setName("admin");
+                roleService.addRole(adminRole);
             }
             if (roleService.getRoleByName("user") == null) {
-                role = new RoleVo();
-                role.setName("user");
-                roleService.addRole(role);
+                CreateRoleRequest userRole = new CreateRoleRequest();
+                userRole.setName("user");
+                roleService.addRole(userRole);
             }
-        }else {
-            role.setName("admin");
-            roleService.addRole(role);
-            role = new RoleVo();
-            role.setName("user");
-            roleService.addRole(role);
+        } else {
+            CreateRoleRequest adminRole = new CreateRoleRequest();
+            adminRole.setName("admin");
+            roleService.addRole(adminRole);
+            CreateRoleRequest userRole = new CreateRoleRequest();
+            userRole.setName("user");
+            roleService.addRole(userRole);
         }
         var user = userService.getUserByEmail("admin").stream().findFirst().orElseGet(() -> {
-            UserVo newUser = new UserVo();
+            CreateUserRequest newUser = new CreateUserRequest();
             newUser.setEmail("admin");
             newUser.setPassword("admin");
             userService.createUser(newUser);
             return userService.getUserByEmail("admin").getFirst();
         });
-        role = roleService.getRoleByName("admin");
+        RoleVo role = roleService.getRoleByName("admin");
         if (role != null) {
             roleService.roleBindUser(role.getId().toString(), List.of(user.getId()));
         }
-
-
     }
 
     @Override
@@ -103,14 +104,20 @@ public class InitAndCheckService implements IInitAndCheckService {
                 List.of("Alert", "AquarkData", "View"),
                 List.of("Alert", "AlertLimit", "View"),
                 List.of("Alert", "AlertLimit", "Edit"),
+                List.of("Alert", "OperationalIncident", "View"),
+                List.of("Alert", "OperationalIncident", "Edit"),
                 // ExternalApi
+                List.of("ExternalApi", "SpeechToText", "Edit"),
+                List.of("ExternalApi", "Ai", "Edit"),
+                List.of("ExternalApi", "TtsRefAudio", "Edit"),
                 List.of("ExternalApi", "VoiceUpload", "View"),
                 List.of("ExternalApi", "VoiceUpload", "Edit"),
                 List.of("ExternalApi", "BotConfig", "View"),
                 List.of("ExternalApi", "BotConfig", "Edit"),
                 List.of("ExternalApi", "Meal", "View"),
                 List.of("ExternalApi", "Meal", "Edit"),
-                List.of("ExternalApi", "Diary", "View")
+                List.of("ExternalApi", "Diary", "View"),
+                List.of("ExternalApi", "ApiUsage", "View")
         ).forEach(entry -> allFunctionList.add(new ArrayList<>(entry)));
 
         for (List<String> functionListStr : allFunctionList) {
@@ -144,11 +151,11 @@ public class InitAndCheckService implements IInitAndCheckService {
         if (sameFunction != null) {
             insertFunctionByList(functionList.subList(1, functionList.size()), sameFunction.getId());
         } else {
-            FunctionVo f = new FunctionVo();
-            f.setName(functionList.getFirst());
-            f.setParent(normalizedParent);
-            f = functionCommandService.addFunction(f);
-            insertFunctionByList(functionList.subList(1, functionList.size()), f.getId());
+            CreateFunctionRequest request = new CreateFunctionRequest();
+            request.setName(functionList.getFirst());
+            request.setParent(normalizedParent);
+            FunctionVo saved = functionCommandService.addFunction(request);
+            insertFunctionByList(functionList.subList(1, functionList.size()), saved.getId());
         }
     }
 

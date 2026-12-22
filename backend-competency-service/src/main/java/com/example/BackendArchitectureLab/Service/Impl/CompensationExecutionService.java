@@ -1,6 +1,8 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Exception.CompensationConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Exception.UnsupportedCompensationActionException;
 import com.example.BackendArchitectureLab.Exception.UnsupportedEventVersionException;
 import com.example.BackendArchitectureLab.Service.ICompensationExecutionService;
@@ -47,6 +49,8 @@ public class CompensationExecutionService implements ICompensationExecutionServi
         return e instanceof UnsupportedEventVersionException
                 || e instanceof UnsupportedCompensationActionException
                 || e instanceof CompensationConflictException
+                || e instanceof ResourceNotFoundException
+                || e instanceof ResourceConflictException
                 || e instanceof IllegalArgumentException;
     }
 }

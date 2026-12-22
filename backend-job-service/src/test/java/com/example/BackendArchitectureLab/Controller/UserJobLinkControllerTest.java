@@ -1,6 +1,8 @@
 package com.example.BackendArchitectureLab.Controller;
 
 import com.example.BackendArchitectureLab.Service.IUserJobLinkService;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserJobLinkRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserJobLinkRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Dto.Query.UserJobLinkSearchQuery;
@@ -65,14 +67,16 @@ class UserJobLinkControllerTest {
     void testAddUserJobLink() {
         UserJobLinkVo vo = new UserJobLinkVo();
         vo.setUserId(UUID.randomUUID().toString());
-        when(userJobLinkService.createUserJobLink(vo)).thenReturn(vo);
+        CreateUserJobLinkRequest request = new CreateUserJobLinkRequest();
+        request.setUserId(UUID.fromString(vo.getUserId()));
+        when(userJobLinkService.createUserJobLink(request)).thenReturn(vo);
 
-        ResponseType<UserJobLinkVo> response = controller.addUserJobLink(vo);
+        ResponseType<UserJobLinkVo> response = controller.addUserJobLink(request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals(vo, response.getData());
-        verify(userJobLinkService).createUserJobLink(vo);
+        verify(userJobLinkService).createUserJobLink(request);
     }
 
     @Test
@@ -80,14 +84,15 @@ class UserJobLinkControllerTest {
     void testUpdateUserJobLink() {
         UserJobLinkVo vo = new UserJobLinkVo();
         vo.setId(UUID.randomUUID().toString());
-        when(userJobLinkService.updateUserJobLink(vo)).thenReturn(vo);
+        UpdateUserJobLinkRequest request = new UpdateUserJobLinkRequest();
+        when(userJobLinkService.updateUserJobLink(vo.getId(), request)).thenReturn(vo);
 
-        ResponseType<UserJobLinkVo> response = controller.updateUserJobLink(vo.getId(), vo);
+        ResponseType<UserJobLinkVo> response = controller.updateUserJobLink(vo.getId(), request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals(vo, response.getData());
-        verify(userJobLinkService).updateUserJobLink(vo);
+        verify(userJobLinkService).updateUserJobLink(vo.getId(), request);
     }
 
     @Test

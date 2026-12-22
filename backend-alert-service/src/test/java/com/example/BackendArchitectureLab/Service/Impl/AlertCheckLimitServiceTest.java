@@ -1,6 +1,9 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Dto.Query.AlertCheckLimitSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateAlertCheckLimitRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateAlertCheckLimitRequest;
+import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Service.Impl.AlertCheckLimitService;
 import com.example.BackendArchitectureLab.DataAccess.IAlertCheckLimitDataAccess;
@@ -27,6 +30,7 @@ import reactor.test.StepVerifier;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -52,6 +56,9 @@ class AlertCheckLimitServiceTest {
 
     @Mock
     private AlertCheckLimitMapper alertCheckLimitMapper;
+
+    @Mock
+    private CacheExecutor cacheExecutor;
 
     @InjectMocks
     private AlertCheckLimitService alertCheckLimitService;
@@ -79,15 +86,6 @@ class AlertCheckLimitServiceTest {
             AlertCheckLimit limit = invocation.getArgument(0);
             AlertCheckLimitVo vo = new AlertCheckLimitVo(limit.getId(), limit.getTableName(), limit.getColumnName(), limit.getLimitValue());
             return vo;
-        });
-        when(alertCheckLimitMapper.toEntity(any(AlertCheckLimitVo.class))).thenAnswer(invocation -> {
-            AlertCheckLimitVo vo = invocation.getArgument(0);
-            AlertCheckLimit limit = new AlertCheckLimit();
-            limit.setId(vo.getId());
-            limit.setTableName(vo.getTableName());
-            limit.setColumnName(vo.getColumnName());
-            limit.setLimitValue(vo.getLimitValue());
-            return limit;
         });
     }
 
@@ -153,14 +151,60 @@ class AlertCheckLimitServiceTest {
     }
 
     @Test
-    void testUpdate() {
+    void testAddLimit_RequiresExplicitLimitValueAndUpsertsExisting() {
+        when(alertCheckLimitDataAccess.findByTableNameAndColumnName("aquark_data", "rain_d"))
+                .thenReturn(List.of(existingLimit));
         when(alertCheckLimitDataAccess.save(any(AlertCheckLimit.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        AlertCheckLimitVo updateVo = new AlertCheckLimitVo(existingLimit.getId(), existingLimit.getTableName(), existingLimit.getColumnName(), 22.2);
-        AlertCheckLimitVo result = alertCheckLimitService.updateLimit(updateVo);
+        CreateAlertCheckLimitRequest request = new CreateAlertCheckLimitRequest();
+        request.setTableName("aquark_data");
+        request.setColumnName("rain_d");
+        request.setLimitValue(0.0);
+
+        AlertCheckLimitVo result = alertCheckLimitService.addLimit(request);
+
+        assertEquals(existingLimit.getId(), result.getId());
+        assertEquals(0.0, result.getLimitValue());
+
+        CreateAlertCheckLimitRequest missingValue = new CreateAlertCheckLimitRequest();
+        missingValue.setTableName("aquark_data");
+        missingValue.setColumnName("rain_d");
+        assertThrows(IllegalArgumentException.class, () -> alertCheckLimitService.addLimit(missingValue));
+    }
+
+    @Test
+    void testUpdate() {
+        existingLimit.setCreatedBy("admin");
+        when(alertCheckLimitDataAccess.findById(existingLimit.getId()))
+                .thenReturn(Optional.of(existingLimit));
+        when(alertCheckLimitDataAccess.save(any(AlertCheckLimit.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UpdateAlertCheckLimitRequest request = new UpdateAlertCheckLimitRequest();
+        request.setTableName("aquark_data");
+        request.setColumnName("temperature");
+        request.setLimitValue(22.2);
+
+        AlertCheckLimitVo result = alertCheckLimitService.updateLimit(existingLimit.getId(), request);
 
         assertEquals(22.2, result.getLimitValue());
-        verify(alertCheckLimitDataAccess, times(1)).save(any(AlertCheckLimit.class));
+        assertEquals("temperature", result.getColumnName());
+        assertEquals("admin", existingLimit.getCreatedBy());
+        verify(alertCheckLimitDataAccess, times(1)).save(existingLimit);
+        verify(cacheExecutor).evict("alertCheckLimit", "aquark_data.rain_d");
+    }
+
+    @Test
+    void testUpdate_NotFound() {
+        UUID missingId = UUID.randomUUID();
+        when(alertCheckLimitDataAccess.findById(missingId)).thenReturn(Optional.empty());
+        UpdateAlertCheckLimitRequest request = new UpdateAlertCheckLimitRequest();
+        request.setTableName("aquark_data");
+        request.setColumnName("rain_d");
+        request.setLimitValue(15.0);
+
+        AppException ex = assertThrows(AppException.class, () -> alertCheckLimitService.updateLimit(missingId, request));
+        assertEquals(404, ex.getHttpStatus());
+        verify(alertCheckLimitDataAccess, never()).save(any());
     }
 
     @Test
@@ -175,10 +219,23 @@ class AlertCheckLimitServiceTest {
 
     @Test
     void testDeleteLimit() {
-        AlertCheckLimitVo vo = new AlertCheckLimitVo(existingLimit.getId(), existingLimit.getTableName(), existingLimit.getColumnName(), existingLimit.getLimitValue());
-        alertCheckLimitService.deleteLimit(vo);
+        when(alertCheckLimitDataAccess.findById(existingLimit.getId()))
+                .thenReturn(Optional.of(existingLimit));
 
-        verify(alertCheckLimitDataAccess, times(1)).delete(any(AlertCheckLimit.class));
+        alertCheckLimitService.deleteLimit(existingLimit.getId());
+
+        verify(alertCheckLimitDataAccess, times(1)).delete(existingLimit);
+        verify(cacheExecutor).evict("alertCheckLimit", "aquark_data.rain_d");
+    }
+
+    @Test
+    void testDeleteLimit_NotFound() {
+        UUID missingId = UUID.randomUUID();
+        when(alertCheckLimitDataAccess.findById(missingId)).thenReturn(Optional.empty());
+
+        AppException ex = assertThrows(AppException.class, () -> alertCheckLimitService.deleteLimit(missingId));
+        assertEquals(404, ex.getHttpStatus());
+        verify(alertCheckLimitDataAccess, never()).delete(any());
     }
 
     @Test

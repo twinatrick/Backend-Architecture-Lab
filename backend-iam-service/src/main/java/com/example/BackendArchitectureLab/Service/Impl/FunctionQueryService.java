@@ -6,8 +6,10 @@ import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.DataAccess.IFunctionDataAccess;
 import com.example.BackendArchitectureLab.Entity.Function;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.FunctionMapper;
 import com.example.BackendArchitectureLab.Service.IFunctionQueryService;
+import com.example.BackendArchitectureLab.Util.UuidParseUtil;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
@@ -63,7 +65,7 @@ public class FunctionQueryService implements IFunctionQueryService {
             throw new IllegalArgumentException("Key must not be null");
         }
         Function function = functionDataAccess.findById(uuid).orElseThrow(
-                () -> new IllegalArgumentException("Function not found")
+                () -> new ResourceNotFoundException("Function not found")
         );
         return functionMapper.toVo(function);
     }
@@ -240,6 +242,6 @@ public class FunctionQueryService implements IFunctionQueryService {
     }
 
     private UUID mapUuid(String id) {
-        return id == null || id.isBlank() ? null : UUID.fromString(id);
+        return UuidParseUtil.parseNonBlank(id);
     }
 }

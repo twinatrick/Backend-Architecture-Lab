@@ -37,5 +37,7 @@ public interface IDiscordGfSessionDataAccess {
 
     Page<DiscordGfSession> searchSessions(DiscordGfSessionSearchQuery query);
 
+    long count();
+
     void delete(DiscordGfSession session);
 }

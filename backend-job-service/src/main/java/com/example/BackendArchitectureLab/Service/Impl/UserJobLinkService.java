@@ -2,10 +2,14 @@ package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.DataAccess.IJobPostingDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserJobLinkDataAccess;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserJobLinkRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserJobLinkRequest;
 import com.example.BackendArchitectureLab.Vo.UserJobLinkVo;
 import com.example.BackendArchitectureLab.Entity.JobPosting;
 import com.example.BackendArchitectureLab.Entity.UserJobLink;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Feign.UserServiceFeignClient;
 import com.example.BackendArchitectureLab.Mapper.UserJobLinkMapper;
 import com.example.BackendArchitectureLab.Service.IUserJobLinkService;
@@ -13,6 +17,7 @@ import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
+import com.example.BackendArchitectureLab.Util.UuidParseUtil;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Query.UserJobLinkSearchQuery;
@@ -61,35 +66,28 @@ public class UserJobLinkService implements IUserJobLinkService {
     @Caching(put = {
         @CachePut(value = "userJobLinks", key = "#result.id")
     }, evict = {
-        @CacheEvict(value = "userJobLinks", key = "'byuser:' + #userJobLinkVo.userId"),
-        @CacheEvict(value = "userJobLinks", key = "'byjob:' + #userJobLinkVo.jobPostingId"),
-        @CacheEvict(value = "userJobLinks", key = "'currentuser:' + #userJobLinkVo.userId")
+        @CacheEvict(value = "userJobLinks", key = "'byuser:' + #request.userId"),
+        @CacheEvict(value = "userJobLinks", key = "'byjob:' + #request.jobPostingId"),
+        @CacheEvict(value = "userJobLinks", key = "'currentuser:' + #request.userId")
     })
-    public UserJobLinkVo createUserJobLink(UserJobLinkVo userJobLinkVo) {
-        UUID userUuid = null;
-        if (userJobLinkVo.getUserId() != null) {
-            userUuid = UUID.fromString(userJobLinkVo.getUserId());
-            // 交易外的防禦性 Feign 驗證：跨網路 RPC 呼叫不應佔用資料庫事務
-            if (!userServiceFeignClient.existsUserById(userUuid)) {
-                throw new IllegalArgumentException("User not found");
-            }
+    public UserJobLinkVo createUserJobLink(CreateUserJobLinkRequest request) {
+        if (request.getUserId() == null || request.getJobPostingId() == null) {
+            throw new IllegalArgumentException("使用者與職缺 ID 不得為空");
+        }
+        UUID userUuid = request.getUserId();
+        // 交易外的防禦性 Feign 驗證：跨網路 RPC 呼叫不應佔用資料庫事務
+        if (!userServiceFeignClient.existsUserById(userUuid)) {
+            throw new ResourceNotFoundException("User not found");
         }
 
-        final UUID finalUserUuid = userUuid;
         return transactionExecutor.executeWritable(() -> {
             UserJobLink link = new UserJobLink();
-            if (finalUserUuid != null) {
-                link.setUserId(finalUserUuid);
-            }
-            if (userJobLinkVo.getJobPostingId() != null) {
-                JobPosting jobPosting = jobPostingDataAccess.findById(UUID.fromString(userJobLinkVo.getJobPostingId()))
-                        .orElseThrow(() -> new IllegalArgumentException("Job posting not found"));
-                link.setJobPosting(jobPosting);
-            }
-            link.setUserNotes(userJobLinkVo.getUserNotes());
-            if (userJobLinkVo.getGeminiFeedback() != null) {
-                link.setGeminiFeedback(userJobLinkVo.getGeminiFeedback());
-            }
+            link.setUserId(userUuid);
+            JobPosting jobPosting = jobPostingDataAccess.findById(request.getJobPostingId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Job posting not found"));
+            link.setJobPosting(jobPosting);
+            link.setUserNotes(request.getUserNotes());
+            link.setGeminiFeedback(request.getGeminiFeedback());
             link = userJobLinkDataAccess.save(link);
             return userJobLinkMapper.toVo(link);
         });
@@ -179,7 +177,7 @@ public class UserJobLinkService implements IUserJobLinkService {
             throw new IllegalArgumentException("ID must not be null");
         }
         UserJobLink link = userJobLinkDataAccess.findById(uuid)
-                .orElseThrow(() -> new IllegalArgumentException("User job link not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User job link not found"));
         return userJobLinkMapper.toVo(link);
     }
 
@@ -205,7 +203,7 @@ public class UserJobLinkService implements IUserJobLinkService {
             throw new IllegalArgumentException("ID must not be null");
         }
         UserJobLink link = userJobLinkDataAccess.findById(uuid)
-                .orElseThrow(() -> new IllegalArgumentException("User job link not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User job link not found"));
         String userId = link.getUserId().toString();
         String jobPostingId = link.getJobPosting().getId().toString();
         userJobLinkDataAccess.deleteById(uuid);
@@ -252,24 +250,24 @@ public class UserJobLinkService implements IUserJobLinkService {
     @Override
     @Transactional
     @Caching(evict = {
-        @CacheEvict(value = "userJobLinks", key = "#userJobLinkVo.id"),
-        @CacheEvict(value = "userJobLinks", key = "T(java.util.UUID).fromString(#userJobLinkVo.id)"),
-        @CacheEvict(value = "userJobLinks", key = "'byuser:' + #userJobLinkVo.userId"),
-        @CacheEvict(value = "userJobLinks", key = "'byjob:' + #userJobLinkVo.jobPostingId"),
-        @CacheEvict(value = "userJobLinks", key = "'currentuser:' + #userJobLinkVo.userId")
+        @CacheEvict(value = "userJobLinks", key = "#id"),
+        @CacheEvict(value = "userJobLinks", key = "T(java.util.UUID).fromString(#id)"),
+        @CacheEvict(value = "userJobLinks", key = "'byuser:' + #result.userId"),
+        @CacheEvict(value = "userJobLinks", key = "'byjob:' + #result.jobPostingId"),
+        @CacheEvict(value = "userJobLinks", key = "'currentuser:' + #result.userId")
     })
-    public UserJobLinkVo updateUserJobLink(UserJobLinkVo userJobLinkVo) {
-        if (userJobLinkVo.getId() == null || userJobLinkVo.getId().isBlank()) {
+    public UserJobLinkVo updateUserJobLink(String id, UpdateUserJobLinkRequest request) {
+        if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("ID must not be null");
         }
-        UUID uuid = UUID.fromString(userJobLinkVo.getId());
+        UUID uuid = UUID.fromString(id);
         UserJobLink link = userJobLinkDataAccess.findById(uuid)
                 .orElseThrow(() -> new AppException("NOT_FOUND", "使用者職缺連結不存在", 404));
-        if (userJobLinkVo.getUserNotes() != null) {
-            link.setUserNotes(userJobLinkVo.getUserNotes());
+        if (request.getUserNotes() != null) {
+            link.setUserNotes(request.getUserNotes());
         }
-        if (userJobLinkVo.getGeminiFeedback() != null) {
-            link.setGeminiFeedback(userJobLinkVo.getGeminiFeedback());
+        if (request.getGeminiFeedback() != null) {
+            link.setGeminiFeedback(request.getGeminiFeedback());
         }
         link = userJobLinkDataAccess.save(link);
         return userJobLinkMapper.toVo(link);
@@ -291,15 +289,15 @@ public class UserJobLinkService implements IUserJobLinkService {
         }
         // 交易外的防禦性 Feign 驗證：跨網路 RPC 呼叫不應佔用資料庫事務
         if (!userServiceFeignClient.existsUserById(userUuid)) {
-            throw new IllegalArgumentException("User not found");
+            throw new ResourceNotFoundException("User not found");
         }
 
         return transactionExecutor.executeWritable(() -> {
             if (userJobLinkDataAccess.existsByUserIdAndJobPostingId(userUuid, jobUuid)) {
-                throw new IllegalArgumentException("Job already bound to current user");
+                throw new ResourceConflictException("Job already bound to current user");
             }
             JobPosting jobPosting = jobPostingDataAccess.findById(jobUuid)
-                    .orElseThrow(() -> new IllegalArgumentException("Job posting not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Job posting not found"));
             UserJobLink link = new UserJobLink();
             link.setUserId(userUuid);
             link.setJobPosting(jobPosting);
@@ -322,7 +320,7 @@ public class UserJobLinkService implements IUserJobLinkService {
             throw new IllegalArgumentException("User ID and Job Posting ID must not be null");
         }
         if (!userJobLinkDataAccess.existsByUserIdAndJobPostingId(userUuid, jobUuid)) {
-            throw new IllegalArgumentException("Job binding not found");
+            throw new ResourceNotFoundException("Job binding not found");
         }
         userJobLinkDataAccess.deleteByUserIdAndJobPostingId(userUuid, jobUuid);
     }
@@ -347,6 +345,6 @@ public class UserJobLinkService implements IUserJobLinkService {
     }
 
     private UUID mapUuid(String id) {
-        return id == null || id.isBlank() ? null : UUID.fromString(id);
+        return UuidParseUtil.parseNonBlank(id);
     }
 }

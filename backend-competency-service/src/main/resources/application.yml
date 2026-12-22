@@ -78,6 +78,11 @@ compensation:
     retry-backoff-ms: 60000
     reclaim-delay-ms: 60000
 
+operational:
+  reporter:
+    alert-base-url: ${ALERT_SERVICE_INTERNAL_URL:http://localhost:8008}
+    token: ${OPERATIONAL_REPORTER_TOKEN_COMPETENCY:}
+
 logging:
   loki:
     url: ${LOKI_URL:http://localhost:3100/loki/api/v1/push}

@@ -8,6 +8,8 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequ
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationOk;
 import com.example.BackendArchitectureLab.Annotation.RequirePermission;
 import com.example.BackendArchitectureLab.Service.IUserJobLinkService;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserJobLinkRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserJobLinkRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Request.BatchIdsRequest;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
@@ -40,8 +42,8 @@ public class UserJobLinkController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "新增使用者職缺連結", description = "建立使用者與職缺的關聯。")
     public ResponseType<UserJobLinkVo> addUserJobLink(
-            @ApiBody(description = "使用者職缺連結資料") UserJobLinkVo userJobLinkVo) {
-        return ResponseType.Success(userJobLinkService.createUserJobLink(userJobLinkVo), "使用者職缺連結新增成功");
+            @ApiBody(description = "使用者職缺連結資料") CreateUserJobLinkRequest request) {
+        return ResponseType.Success(userJobLinkService.createUserJobLink(request), "使用者職缺連結新增成功");
     }
 
     @PostMapping("/search")
@@ -65,9 +67,8 @@ public class UserJobLinkController {
     @ApiOperationBadRequest(summary = "更新使用者職缺連結", description = "更新使用者職缺連結的使用者備註與 Gemini 回饋。")
     public ResponseType<UserJobLinkVo> updateUserJobLink(
             @ApiPath(description = "連結唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") String id,
-            @ApiBody(description = "使用者職缺連結更新資料") UserJobLinkVo userJobLinkVo) {
-        userJobLinkVo.setId(id);
-        return ResponseType.Success(userJobLinkService.updateUserJobLink(userJobLinkVo), "使用者職缺連結更新成功");
+            @ApiBody(description = "使用者職缺連結更新資料") UpdateUserJobLinkRequest request) {
+        return ResponseType.Success(userJobLinkService.updateUserJobLink(id, request), "使用者職缺連結更新成功");
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

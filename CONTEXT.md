@@ -4,6 +4,10 @@
 
 ## Language
 
+**Voice Sample Profile（參考聲紋設定）**:
+用於指定合成音色的參考音訊、對應文字稿與語言之組合，以獨立識別碼區分；不是通訊平台的頻道列舉。
+_Avoid_: Platform Channel Enum、Hardcoded Channel。
+
 ### 個人飲食紀錄
 
 **Meal Record（餐點紀錄）**:
@@ -476,4 +480,19 @@ _Avoid_: Controller-bound SecurityUtil, Mixed context domain service, Direct Sec
 接收明確傳入之目標使用者識別碼並執行領域規則與擁有權校驗的底層共通業務服務，不依賴 HTTP 請求或認證上下文全域狀態，可供包裝服務、外部 Webhook、排程與跨模組流程安全複用。
 _Avoid_: Implicit current-user service, ThreadLocal-coupled domain logic, HTTP-only service contract.
 
+**Operational Incident (維運事件)**:
+由收件匣依穩定故障來源、事件類別、錯誤代碼與故障範圍聚合而成的維運觀測與處置單元，用於追蹤同類背景失敗的發生輪次、累積次數、知悉狀態與結案生命週期，不包含也不代理各來源領域的業務補償或重放操作。
+_Avoid_: Raw exception log, Central replay job, Business failure record.
+
+**Acknowledgement (確認知悉)**:
+維運人員表達已知悉某筆開啟中維運事件並降低後續摘要通知頻率的維運狀態標記，與事件是否已修復結案彼此獨立。
+_Avoid_: Resolved status, Permanent mute, Auto-close.
+
+**Notification Attempt (通知嘗試)**:
+針對特定維運事件向外部通知管道發起之單次投遞紀錄與狀態，用於追蹤主動通知、節流摘要與人工重送通知的投遞結果，不等同於業務訊息重送。
+_Avoid_: Business message retry, Ephemeral fire-and-forget alert, Guaranteed mobile delivery.
+
+**Dead-Letter Record (死信紀錄)**:
+訊息消費耗盡重試或反序列化失敗後被隔離保存的原始訊息證據紀錄，與代表跨來源故障聚合處置視角的維運事件分屬不同概念。
+_Avoid_: Operational Incident, Replayable business command, Poison JSON entity.
 

@@ -1,5 +1,6 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Exception.AppException;
 import com.example.BackendArchitectureLab.Feign.AiPyServiceFeignClient;
 import com.example.BackendArchitectureLab.Service.IUsageTrackService;
 import com.example.BackendArchitectureLab.Vo.SttResponseVo;
@@ -167,5 +168,19 @@ class SttServiceTest {
 
         // Assert
         verify(aiPyServiceFeignClient).recognize(any(), eq("zh"), isNull());
+    }
+
+    @Test
+    @DisplayName("側車拋出明確 AppException (如 503/400) 時應原樣重拋不包成 500 並清除暫存檔")
+    void recognizeShouldPropagateAppExceptionAndStillCleanUpMinioObject() throws Exception {
+        when(aiPyServiceFeignClient.recognize(any(), any(), any()))
+                .thenThrow(new AppException("AI_SIDECAR_UNAVAILABLE", "AI 側車暫時無法連線", 503));
+
+        AppException thrown = assertThrows(AppException.class,
+                () -> sttService.recognize(new byte[]{1, 2, 3}, "zh"));
+
+        assertEquals(503, thrown.getHttpStatus());
+        assertEquals("AI_SIDECAR_UNAVAILABLE", thrown.getErrorType());
+        verify(minioClient, times(1)).removeObject(any(RemoveObjectArgs.class));
     }
 }

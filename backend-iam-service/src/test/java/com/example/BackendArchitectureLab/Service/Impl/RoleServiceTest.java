@@ -1,11 +1,14 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Dto.Query.RoleSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateRoleRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateRoleRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Entity.*;
 import com.example.BackendArchitectureLab.Service.Impl.RoleService;
 import com.example.BackendArchitectureLab.DataAccess.*;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
 import com.example.BackendArchitectureLab.Mapper.FunctionMapper;
 import com.example.BackendArchitectureLab.Mapper.RoleMapper;
 import com.example.BackendArchitectureLab.Mapper.UserMapper;
@@ -136,14 +139,6 @@ class RoleServiceTest {
         testUser.setId(testUserKey);
         testUser.setEmail("user@example.com");
 
-        when(roleMapper.toEntity(any(RoleVo.class))).thenAnswer(invocation -> {
-            RoleVo vo = invocation.getArgument(0);
-            Role role = new Role();
-            role.setId(vo.getId());
-            role.setName(vo.getName());
-            role.setDescription(vo.getDescription());
-            return role;
-        });
         when(roleMapper.toVo(any(Role.class))).thenAnswer(invocation -> {
             Role role = invocation.getArgument(0);
             RoleVo vo = new RoleVo();
@@ -174,19 +169,16 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should add role successfully")
     void testAddRole_Success() {
-        // Arrange
-        RoleVo newRole = new RoleVo();
+        CreateRoleRequest newRole = new CreateRoleRequest();
         newRole.setName("ROLE_USER");
         Role savedRole = new Role();
         savedRole.setName("ROLE_USER");
-        
+
         when(roleDataAccess.exists(any(Example.class))).thenReturn(false);
         when(roleDataAccess.save(any(Role.class))).thenReturn(savedRole);
 
-        // Act
         RoleVo result = roleService.addRole(newRole);
 
-        // Assert
         assertNotNull(result);
         verify(roleDataAccess, times(1)).exists(any(Example.class));
         verify(roleDataAccess, times(1)).save(any(Role.class));
@@ -195,9 +187,9 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should add role and bind functions")
     void testAddRoleWithFunctions() {
-        RoleVo newRole = new RoleVo();
+        CreateRoleRequest newRole = new CreateRoleRequest();
         newRole.setName("ROLE_USER");
-        newRole.setFunctionIds(List.of(testFunctionId.toString()));
+        newRole.setFunctionIds(List.of(testFunctionId));
 
         Role savedRole = new Role();
         savedRole.setId(testRoleKey);
@@ -219,30 +211,13 @@ class RoleServiceTest {
     }
 
     @Test
-    @DisplayName("Should throw Exception when adding role with non-null key")
-    void testAddRole_KeyNotNull() {
-        // Arrange
-        RoleVo newRole = new RoleVo();
-        newRole.setId(UUID.randomUUID());
-        newRole.setName("ROLE_USER");
-
-        // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, 
-            () -> roleService.addRole(newRole));
-        assertEquals("Key must be null", exception.getMessage());
-        verify(roleDataAccess, never()).save(any());
-    }
-
-    @Test
     @DisplayName("Should throw Exception when adding role with null name")
     void testAddRole_NameIsNull() {
-        // Arrange
-        RoleVo newRole = new RoleVo();
+        CreateRoleRequest newRole = new CreateRoleRequest();
         newRole.setName(null);
 
-        // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, 
-            () -> roleService.addRole(newRole));
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> roleService.addRole(newRole));
         assertEquals("Name must not be null", exception.getMessage());
         verify(roleDataAccess, never()).save(any());
     }
@@ -250,15 +225,13 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should throw Exception when adding role with duplicate name")
     void testAddRole_NameAlreadyExists() {
-        // Arrange
-        RoleVo newRole = new RoleVo();
+        CreateRoleRequest newRole = new CreateRoleRequest();
         newRole.setName("ROLE_USER");
-        
+
         when(roleDataAccess.exists(any(Example.class))).thenReturn(true);
 
-        // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, 
-            () -> roleService.addRole(newRole));
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class,
+                () -> roleService.addRole(newRole));
         assertEquals("Name already exists", exception.getMessage());
         verify(roleDataAccess, never()).save(any());
     }
@@ -266,14 +239,11 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should get all roles as RoleVo")
     void testGetRole() {
-        // Arrange
         List<Role> roles = Arrays.asList(testRole);
         when(roleDataAccess.findAll()).thenReturn(roles);
 
-        // Act
         List<RoleVo> result = roleService.getRole();
 
-        // Assert
         assertNotNull(result);
         assertEquals(1, result.size());
         verify(roleDataAccess, times(1)).findAll();
@@ -282,13 +252,10 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should get role by id")
     void testGetRoleById() {
-        // Arrange
         when(roleDataAccess.findById(testRoleKey)).thenReturn(Optional.of(testRole));
 
-        // Act
         RoleVo result = roleService.getRoleById(testRoleKey.toString());
 
-        // Assert
         assertNotNull(result);
         assertEquals(testRole.getName(), result.getName());
         verify(roleDataAccess, times(1)).findById(testRoleKey);
@@ -297,23 +264,19 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should update role successfully")
     void testUpdateRole() {
-        // Arrange
         Role updateRoleEntity = new Role();
         updateRoleEntity.setId(testRoleKey);
         updateRoleEntity.setName("ROLE_ADMIN");
         updateRoleEntity.setDescription("Updated description");
-        RoleVo updateRole = new RoleVo();
-        updateRole.setId(testRoleKey);
+        UpdateRoleRequest updateRole = new UpdateRoleRequest();
         updateRole.setName("ROLE_ADMIN");
         updateRole.setDescription("Updated description");
-        
+
         when(roleDataAccess.findById(testRoleKey)).thenReturn(Optional.of(testRole));
         when(roleDataAccess.save(any(Role.class))).thenReturn(updateRoleEntity);
 
-        // Act
-        RoleVo result = roleService.updateRole(updateRole);
+        RoleVo result = roleService.updateRole(testRoleKey, updateRole);
 
-        // Assert
         verify(roleDataAccess, times(1)).findById(testRoleKey);
         verify(roleDataAccess, times(1)).save(any(Role.class));
         assertEquals("Updated description", result.getDescription());
@@ -322,11 +285,10 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should update role and replace functions")
     void testUpdateRoleWithFunctions() {
-        RoleVo updateRole = new RoleVo();
-        updateRole.setId(testRoleKey);
+        UpdateRoleRequest updateRole = new UpdateRoleRequest();
         updateRole.setName("ROLE_ADMIN");
         updateRole.setDescription("Updated description");
-        updateRole.setFunctionIds(List.of(testFunctionId.toString()));
+        updateRole.setFunctionIds(List.of(testFunctionId));
 
         when(roleDataAccess.findById(testRoleKey)).thenReturn(Optional.of(testRole));
         when(roleDataAccess.save(any(Role.class))).thenReturn(testRole);
@@ -334,7 +296,7 @@ class RoleServiceTest {
         doNothing().when(roleFunctionDataAccess).deleteByRoleKey(testRoleKey);
         when(roleFunctionDataAccess.saveAll(anyList())).thenReturn(List.of());
 
-        RoleVo result = roleService.updateRoleWithFunctions(updateRole);
+        RoleVo result = roleService.updateRoleWithFunctions(testRoleKey, updateRole);
 
         assertNotNull(result);
         verify(roleFunctionDataAccess).deleteByRoleKey(testRoleKey);
@@ -345,15 +307,14 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should keep role functions when functionIds is null")
     void testUpdateRoleWithFunctions_NullFunctionIdsKeepsBindings() {
-        RoleVo updateRole = new RoleVo();
-        updateRole.setId(testRoleKey);
+        UpdateRoleRequest updateRole = new UpdateRoleRequest();
         updateRole.setName("ROLE_ADMIN");
         updateRole.setFunctionIds(null);
 
         when(roleDataAccess.findById(testRoleKey)).thenReturn(Optional.of(testRole));
         when(roleDataAccess.save(any(Role.class))).thenReturn(testRole);
 
-        roleService.updateRoleWithFunctions(updateRole);
+        roleService.updateRoleWithFunctions(testRoleKey, updateRole);
 
         verify(roleFunctionDataAccess, never()).deleteByRoleKey(any());
         verify(functionDataAccess, never()).findAllById(anyList());
@@ -363,8 +324,7 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should clear role functions when functionIds is empty")
     void testUpdateRoleWithFunctions_EmptyFunctionIdsClearsBindings() {
-        RoleVo updateRole = new RoleVo();
-        updateRole.setId(testRoleKey);
+        UpdateRoleRequest updateRole = new UpdateRoleRequest();
         updateRole.setName("ROLE_ADMIN");
         updateRole.setFunctionIds(List.of());
 
@@ -372,7 +332,7 @@ class RoleServiceTest {
         when(roleDataAccess.save(any(Role.class))).thenReturn(testRole);
         doNothing().when(roleFunctionDataAccess).deleteByRoleKey(testRoleKey);
 
-        roleService.updateRoleWithFunctions(updateRole);
+        roleService.updateRoleWithFunctions(testRoleKey, updateRole);
 
         verify(roleFunctionDataAccess).deleteByRoleKey(testRoleKey);
         verify(functionDataAccess, never()).findAllById(anyList());
@@ -382,19 +342,13 @@ class RoleServiceTest {
     @Test
     @DisplayName("Should delete role and its associated functions")
     void testDeleteRole() {
-        // Arrange
-        RoleVo roleToDelete = new RoleVo();
-        roleToDelete.setId(testRoleKey);
-        
         when(roleDataAccess.findById(testRoleKey)).thenReturn(Optional.of(testRole));
         doNothing().when(roleFunctionDataAccess).deleteByRoleKey(testRoleKey);
         doNothing().when(userRoleDataAccess).deleteByRoleId(testRoleKey);
         doNothing().when(roleDataAccess).delete(any(Role.class));
 
-        // Act
-        roleService.deleteRole(roleToDelete);
+        roleService.deleteRole(testRoleKey);
 
-        // Assert
         verify(roleDataAccess, times(1)).findById(testRoleKey);
         verify(roleFunctionDataAccess, times(1)).deleteByRoleKey(testRoleKey);
         verify(userRoleDataAccess, times(1)).deleteByRoleId(testRoleKey);

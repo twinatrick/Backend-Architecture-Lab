@@ -1,7 +1,11 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Vo.CurrentUserSkillVo;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillLevelRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillRequest;
 import com.example.BackendArchitectureLab.Dto.Request.PersonalSkillRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillLevelRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillRequest;
 import com.example.BackendArchitectureLab.Dto.Query.SkillLevelSearchQuery;
 import com.example.BackendArchitectureLab.Dto.Query.SkillSearchQuery;
 import com.example.BackendArchitectureLab.Vo.SkillLevelVo;
@@ -11,12 +15,15 @@ import com.example.BackendArchitectureLab.Entity.*;
 import com.example.BackendArchitectureLab.Service.Impl.SkillService;
 import com.example.BackendArchitectureLab.DataAccess.*;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.ISkillService;
 import com.example.BackendArchitectureLab.Service.IUserGateway;
 import com.example.BackendArchitectureLab.Mapper.SkillMapper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
+import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.Flux;
@@ -29,6 +36,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -195,14 +203,14 @@ class SkillServiceTest {
     }
 
     @Test
-    void addSkillLevel_shouldSave_whenValid() {
+    void addSkillLevel_shouldSaveAndEvictCaches_whenValid() {
         UUID skillId = UUID.randomUUID();
 
         Skill skill = new Skill();
         skill.setId(skillId);
 
-        SkillLevelVo request = new SkillLevelVo();
-        request.setSkillId(skillId.toString());
+        CreateSkillLevelRequest request = new CreateSkillLevelRequest();
+        request.setSkillId(skillId);
         request.setLevelValue(1);
         request.setTitle("Beginner");
         request.setDescription("Basic understanding");
@@ -223,6 +231,7 @@ class SkillServiceTest {
         assertEquals(skillId.toString(), result.getSkillId());
         assertEquals(1, result.getLevelValue());
         verify(skillLevelDataAccess).save(any(SkillLevel.class));
+        verify(cacheExecutor).evict("skillLevels", skillId.toString());
     }
 
     @Test
@@ -455,14 +464,10 @@ class SkillServiceTest {
 
     @Test
     void addSkill_shouldSave_whenValid() {
-        SkillVo request = new SkillVo();
+        CreateSkillRequest request = new CreateSkillRequest();
         request.setName("Java");
         request.setDescription("Java Programming");
 
-        Skill skill = new Skill();
-        skill.setName("Java");
-
-        when(skillMapper.toEntity(request)).thenReturn(skill);
         when(skillDataAccess.exists(any())).thenReturn(false);
         when(skillDataAccess.save(any(Skill.class))).thenReturn(testSkill);
 
@@ -473,30 +478,16 @@ class SkillServiceTest {
     }
 
     @Test
-    void addSkill_shouldThrow_whenIdNotNull() {
-        SkillVo request = new SkillVo();
-        request.setId(UUID.randomUUID());
-        request.setName("Java");
-
-        Skill skill = new Skill();
-        skill.setId(UUID.randomUUID());
-        skill.setName("Java");
-
-        when(skillMapper.toEntity(request)).thenReturn(skill);
-
+    void addSkill_shouldThrow_whenRequestNull() {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.addSkill(request)
+                skillService.addSkill(null)
         );
-        assertEquals("Key must be null", exception.getMessage());
+        assertEquals("Name must not be null", exception.getMessage());
     }
 
     @Test
     void addSkill_shouldThrow_whenNameNull() {
-        SkillVo request = new SkillVo();
-
-        Skill skill = new Skill();
-
-        when(skillMapper.toEntity(request)).thenReturn(skill);
+        CreateSkillRequest request = new CreateSkillRequest();
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
                 skillService.addSkill(request)
@@ -506,97 +497,83 @@ class SkillServiceTest {
 
     @Test
     void addSkill_shouldThrow_whenNameAlreadyExists() {
-        SkillVo request = new SkillVo();
+        CreateSkillRequest request = new CreateSkillRequest();
         request.setName("Java");
 
-        Skill skill = new Skill();
-        skill.setName("Java");
-
-        when(skillMapper.toEntity(request)).thenReturn(skill);
         when(skillDataAccess.exists(any())).thenReturn(true);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () ->
                 skillService.addSkill(request)
         );
         assertEquals("Name already exists", exception.getMessage());
     }
 
     @Test
-    void updateSkill_shouldSave_whenValid() {
-        SkillVo request = new SkillVo();
-        request.setId(testSkillId);
+    void updateSkill_shouldSaveManagedEntityAndPreserveAudit_whenValid() {
+        Skill existing = new Skill();
+        existing.setId(testSkillId);
+        existing.setName("Java");
+        existing.setCreatedBy("admin");
+
+        UpdateSkillRequest request = new UpdateSkillRequest();
         request.setName("Java Updated");
+        request.setDescription("New Desc");
 
-        Skill skill = new Skill();
-        skill.setId(testSkillId);
-        skill.setName("Java Updated");
+        when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.of(existing));
 
-        when(skillMapper.toEntity(request)).thenReturn(skill);
+        skillService.updateSkill(testSkillId, request);
 
-        skillService.updateSkill(request);
-
-        verify(skillDataAccess).save(skill);
+        assertEquals("Java Updated", existing.getName());
+        assertEquals("New Desc", existing.getDescription());
+        assertEquals("admin", existing.getCreatedBy());
+        verify(skillDataAccess).save(existing);
     }
 
     @Test
     void updateSkill_shouldThrow_whenIdNull() {
-        SkillVo request = new SkillVo();
+        UpdateSkillRequest request = new UpdateSkillRequest();
         request.setName("Java");
 
-        Skill skill = new Skill();
-        skill.setName("Java");
-
-        when(skillMapper.toEntity(request)).thenReturn(skill);
-
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.updateSkill(request)
+                skillService.updateSkill(null, request)
         );
         assertEquals("Key must not be null", exception.getMessage());
     }
 
     @Test
+    void updateSkill_shouldThrow_whenSkillNotFound() {
+        UpdateSkillRequest request = new UpdateSkillRequest();
+        request.setName("Java");
+
+        when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
+                skillService.updateSkill(testSkillId, request)
+        );
+        assertEquals("Skill not found", exception.getMessage());
+    }
+
+    @Test
     void updateSkill_shouldThrow_whenNameNull() {
-        SkillVo request = new SkillVo();
-        request.setId(testSkillId);
-
-        Skill skill = new Skill();
-        skill.setId(testSkillId);
-
-        when(skillMapper.toEntity(request)).thenReturn(skill);
+        UpdateSkillRequest request = new UpdateSkillRequest();
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.updateSkill(request)
+                skillService.updateSkill(testSkillId, request)
         );
         assertEquals("Name must not be null", exception.getMessage());
     }
 
     @Test
-    void getSkill_shouldReturnAll() {
-        List<Skill> skills = List.of(testSkill);
-        when(skillDataAccess.findAll()).thenReturn(skills);
-
-        List<SkillVo> result = skillService.getSkill();
-
-        assertNotNull(result);
-        assertEquals(1, result.size());
-        verify(skillDataAccess).findAll();
-    }
-
-    @Test
-    void addSkillLevel_shouldThrow_whenIdNotNull() {
-        SkillLevelVo request = new SkillLevelVo();
-        request.setId("some-id");
-        request.setSkillId(testSkillId.toString());
-
+    void addSkillLevel_shouldThrow_whenRequestNull() {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.addSkillLevel(request)
+                skillService.addSkillLevel(null)
         );
-        assertEquals("Key must be null", exception.getMessage());
+        assertEquals("Skill key must not be null", exception.getMessage());
     }
 
     @Test
     void addSkillLevel_shouldThrow_whenSkillIdNull() {
-        SkillLevelVo request = new SkillLevelVo();
+        CreateSkillLevelRequest request = new CreateSkillLevelRequest();
         request.setLevelValue(1);
         request.setTitle("Beginner");
 
@@ -609,14 +586,14 @@ class SkillServiceTest {
     @Test
     void addSkillLevel_shouldThrow_whenSkillNotFound() {
         UUID skillId = UUID.randomUUID();
-        SkillLevelVo request = new SkillLevelVo();
-        request.setSkillId(skillId.toString());
+        CreateSkillLevelRequest request = new CreateSkillLevelRequest();
+        request.setSkillId(skillId);
         request.setLevelValue(1);
         request.setTitle("Beginner");
 
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.addSkillLevel(request)
         );
         assertEquals("Skill not found", exception.getMessage());
@@ -628,15 +605,15 @@ class SkillServiceTest {
         Skill skill = new Skill();
         skill.setId(skillId);
 
-        SkillLevelVo request = new SkillLevelVo();
-        request.setSkillId(skillId.toString());
+        CreateSkillLevelRequest request = new CreateSkillLevelRequest();
+        request.setSkillId(skillId);
         request.setLevelValue(1);
         request.setTitle("Beginner");
 
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
         when(skillLevelDataAccess.existsBySkillIdAndLevelValue(skillId, 1)).thenReturn(true);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () ->
                 skillService.addSkillLevel(request)
         );
         assertEquals("Skill level value already exists", exception.getMessage());
@@ -645,8 +622,8 @@ class SkillServiceTest {
     @Test
     void addSkillLevel_shouldThrow_whenLevelValueInvalid() {
         UUID skillId = UUID.randomUUID();
-        SkillLevelVo request = new SkillLevelVo();
-        request.setSkillId(skillId.toString());
+        CreateSkillLevelRequest request = new CreateSkillLevelRequest();
+        request.setSkillId(skillId);
         request.setLevelValue(0);
         request.setTitle("Beginner");
 
@@ -659,8 +636,8 @@ class SkillServiceTest {
     @Test
     void addSkillLevel_shouldThrow_whenTitleNull() {
         UUID skillId = UUID.randomUUID();
-        SkillLevelVo request = new SkillLevelVo();
-        request.setSkillId(skillId.toString());
+        CreateSkillLevelRequest request = new CreateSkillLevelRequest();
+        request.setSkillId(skillId);
         request.setLevelValue(1);
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
@@ -670,7 +647,7 @@ class SkillServiceTest {
     }
 
     @Test
-    void updateSkillLevel_shouldSave_whenValid() {
+    void updateSkillLevel_shouldSaveAndEvictParentSkillCache_whenValid() {
         UUID levelId = UUID.randomUUID();
         UUID skillId = UUID.randomUUID();
         
@@ -682,29 +659,29 @@ class SkillServiceTest {
         existingLevel.setSkill(skill);
         existingLevel.setLevelValue(1);
 
-        SkillLevelVo request = new SkillLevelVo();
-        request.setId(levelId.toString());
+        UpdateSkillLevelRequest request = new UpdateSkillLevelRequest();
         request.setLevelValue(2);
         request.setTitle("Intermediate");
 
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(existingLevel));
         when(skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(skillId)).thenReturn(List.of(existingLevel));
 
-        skillService.updateSkillLevel(request);
+        skillService.updateSkillLevel(levelId, request);
 
         verify(skillLevelDataAccess).save(existingLevel);
         assertEquals(2, existingLevel.getLevelValue());
         assertEquals("Intermediate", existingLevel.getTitle());
+        verify(cacheExecutor).evict("skillLevels", skillId.toString(), levelId, levelId.toString());
     }
 
     @Test
     void updateSkillLevel_shouldThrow_whenIdNull() {
-        SkillLevelVo request = new SkillLevelVo();
+        UpdateSkillLevelRequest request = new UpdateSkillLevelRequest();
         request.setLevelValue(1);
         request.setTitle("Beginner");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.updateSkillLevel(request)
+                skillService.updateSkillLevel(null, request)
         );
         assertEquals("Key must not be null", exception.getMessage());
     }
@@ -712,15 +689,14 @@ class SkillServiceTest {
     @Test
     void updateSkillLevel_shouldThrow_whenNotFound() {
         UUID levelId = UUID.randomUUID();
-        SkillLevelVo request = new SkillLevelVo();
-        request.setId(levelId.toString());
+        UpdateSkillLevelRequest request = new UpdateSkillLevelRequest();
         request.setLevelValue(1);
         request.setTitle("Beginner");
 
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.updateSkillLevel(request)
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
+                skillService.updateSkillLevel(levelId, request)
         );
         assertEquals("Skill level not found", exception.getMessage());
     }
@@ -744,16 +720,15 @@ class SkillServiceTest {
         level2.setSkill(skill);
         level2.setLevelValue(2);
 
-        SkillLevelVo request = new SkillLevelVo();
-        request.setId(levelId1.toString());
+        UpdateSkillLevelRequest request = new UpdateSkillLevelRequest();
         request.setLevelValue(2); // Trying to use level2's value
         request.setTitle("Updated");
 
         when(skillLevelDataAccess.findById(levelId1)).thenReturn(Optional.of(level1));
         when(skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(skillId)).thenReturn(List.of(level1, level2));
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.updateSkillLevel(request)
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () ->
+                skillService.updateSkillLevel(levelId1, request)
         );
         assertEquals("Skill level value already exists", exception.getMessage());
     }
@@ -787,7 +762,7 @@ class SkillServiceTest {
         UUID skillId = UUID.randomUUID();
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.getSkillLevels(skillId.toString())
         );
         assertEquals("Skill not found", exception.getMessage());
@@ -822,7 +797,7 @@ class SkillServiceTest {
         UUID levelId = UUID.randomUUID();
         when(userSkillDataAccess.existsBySkillLevelId(levelId)).thenReturn(true);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () ->
                 skillService.deleteSkillLevel(levelId.toString())
         );
         assertEquals("Skill level is already in use", exception.getMessage());
@@ -834,7 +809,7 @@ class SkillServiceTest {
         when(userSkillDataAccess.existsBySkillLevelId(levelId)).thenReturn(false);
         when(projectSkillDataAccess.existsBySkillLevelId(levelId)).thenReturn(true);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () ->
                 skillService.deleteSkillLevel(levelId.toString())
         );
         assertEquals("Skill level is already in use", exception.getMessage());
@@ -847,7 +822,7 @@ class SkillServiceTest {
         when(projectSkillDataAccess.existsBySkillLevelId(levelId)).thenReturn(false);
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.deleteSkillLevel(levelId.toString())
         );
         assertEquals("Skill level not found", exception.getMessage());
@@ -869,7 +844,7 @@ class SkillServiceTest {
 
         when(userGateway.existsUserById(userId)).thenReturn(false);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.bindUserSkill(userId.toString(), skillId.toString(), levelId.toString())
         );
         assertEquals("User not found", exception.getMessage());
@@ -884,7 +859,7 @@ class SkillServiceTest {
         when(userGateway.existsUserById(userId)).thenReturn(true);
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.bindUserSkill(userId.toString(), skillId.toString(), levelId.toString())
         );
         assertEquals("Skill not found", exception.getMessage());
@@ -903,7 +878,7 @@ class SkillServiceTest {
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.bindUserSkill(userId.toString(), skillId.toString(), levelId.toString())
         );
         assertEquals("Skill level not found", exception.getMessage());
@@ -926,7 +901,7 @@ class SkillServiceTest {
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(level));
         when(userSkillDataAccess.existsByUserIdAndSkillId(userId, skillId)).thenReturn(true);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () ->
                 skillService.bindUserSkill(userId.toString(), skillId.toString(), levelId.toString())
         );
         assertEquals("Skill already bind to user", exception.getMessage());
@@ -972,7 +947,7 @@ class SkillServiceTest {
 
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.bindProjectSkill(projectId.toString(), skillId.toString(), levelId.toString())
         );
         assertEquals("Project not found", exception.getMessage());
@@ -990,7 +965,7 @@ class SkillServiceTest {
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.bindProjectSkill(projectId.toString(), skillId.toString(), levelId.toString())
         );
         assertEquals("Skill not found", exception.getMessage());
@@ -1011,7 +986,7 @@ class SkillServiceTest {
         when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.bindProjectSkill(projectId.toString(), skillId.toString(), levelId.toString())
         );
         assertEquals("Skill level not found", exception.getMessage());
@@ -1036,57 +1011,53 @@ class SkillServiceTest {
         when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(level));
         when(projectSkillDataAccess.existsByProjectIdAndSkillId(projectId, skillId)).thenReturn(true);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () ->
                 skillService.bindProjectSkill(projectId.toString(), skillId.toString(), levelId.toString())
         );
         assertEquals("Skill already bind to project", exception.getMessage());
     }
 
     @Test
-    void deleteSkill_shouldDelete_whenValid() {
-        SkillVo request = new SkillVo();
-        request.setId(testSkillId);
-
+    void deleteSkill_shouldDeleteAndEvictRelatedCaches_whenValid() {
         Skill skill = new Skill();
         skill.setId(testSkillId);
 
-        when(skillMapper.toEntity(request)).thenReturn(skill);
-        when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.of(skill));
+        UserSkill binding = new UserSkill();
+        binding.setUserId(testUserId);
+        binding.setSkill(skill);
 
-        skillService.deleteSkill(request);
+        when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.of(skill));
+        when(userSkillDataAccess.findBySkillId(testSkillId)).thenReturn(List.of(binding));
+        when(skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(testSkillId)).thenReturn(List.of(testSkillLevel));
+
+        Cache currentUserSkillsCache = mock(Cache.class);
+        when(cacheManager.getCache("currentUserSkills")).thenReturn(currentUserSkillsCache);
+
+        skillService.deleteSkill(testSkillId);
 
         verify(userSkillDataAccess).deleteBySkillId(testSkillId);
         verify(projectSkillDataAccess).deleteBySkillId(testSkillId);
         verify(skillLevelDataAccess).deleteBySkillId(testSkillId);
         verify(skillDataAccess).deleteById(testSkillId);
+        verify(currentUserSkillsCache).evict("byuser:" + testUserId);
+        verify(cacheExecutor).evict("skillLevels", testSkillId, testSkillId.toString());
+        verify(cacheExecutor).evict("skillLevels", testSkillLevel.getId(), testSkillLevel.getId().toString());
     }
 
     @Test
     void deleteSkill_shouldThrow_whenIdNull() {
-        SkillVo request = new SkillVo();
-        Skill skill = new Skill();
-
-        when(skillMapper.toEntity(request)).thenReturn(skill);
-
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.deleteSkill(request)
+                skillService.deleteSkill(null)
         );
         assertEquals("Key must not be null", exception.getMessage());
     }
 
     @Test
     void deleteSkill_shouldThrow_whenNotFound() {
-        SkillVo request = new SkillVo();
-        request.setId(testSkillId);
-
-        Skill skill = new Skill();
-        skill.setId(testSkillId);
-
-        when(skillMapper.toEntity(request)).thenReturn(skill);
         when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.deleteSkill(request)
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
+                skillService.deleteSkill(testSkillId)
         );
         assertEquals("Skill not found", exception.getMessage());
     }
@@ -1241,7 +1212,7 @@ class SkillServiceTest {
         when(skillDataAccess.exists(any())).thenReturn(true);
         
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () ->
                 skillService.addPersonalSkill(testUserId, request)
         );
         assertEquals("Name already exists", exception.getMessage());
@@ -1324,7 +1295,7 @@ class SkillServiceTest {
         when(userSkillDataAccess.existsByUserIdAndSkillId(testUserId, testSkillId)).thenReturn(false);
         
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        AccessDeniedException exception = assertThrows(AccessDeniedException.class, () ->
                 skillService.updatePersonalSkill(testUserId, testSkillId, request)
         );
         assertEquals("You are not the owner of this skill", exception.getMessage());
@@ -1342,7 +1313,7 @@ class SkillServiceTest {
         when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.of(testSkill));
         when(userSkillDataAccess.existsByUserIdAndSkillId(testUserId, testSkillId)).thenReturn(true);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        AccessDeniedException exception = assertThrows(AccessDeniedException.class, () ->
                 skillService.updatePersonalSkill(testUserId, testSkillId, request)
         );
         assertEquals("Skill assigned by admin is read-only", exception.getMessage());
@@ -1382,7 +1353,7 @@ class SkillServiceTest {
         when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.empty());
         
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.updatePersonalSkill(testUserId, testSkillId, request)
         );
         assertEquals("Skill not found", exception.getMessage());
@@ -1412,7 +1383,7 @@ class SkillServiceTest {
         when(userSkillDataAccess.existsByUserIdAndSkillId(testUserId, testSkillId)).thenReturn(false);
         
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        AccessDeniedException exception = assertThrows(AccessDeniedException.class, () ->
                 skillService.deletePersonalSkill(testUserId, testSkillId)
         );
         assertEquals("You are not the owner of this skill", exception.getMessage());
@@ -1424,7 +1395,7 @@ class SkillServiceTest {
         when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.empty());
         
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
                 skillService.deletePersonalSkill(testUserId, testSkillId)
         );
         assertEquals("Skill not found", exception.getMessage());
@@ -1437,33 +1408,33 @@ class SkillServiceTest {
         // Arrange
         UUID userId1 = UUID.randomUUID();
         UUID userId2 = UUID.randomUUID();
-        Skill newSkill = new Skill();
-        newSkill.setName("Java");
-        newSkill.setDescription("Java Programming");
         
-        SkillVo skillVo = new SkillVo();
-        skillVo.setName("Java");
-        skillVo.setDescription("Java Programming");
-        skillVo.setUserIds(List.of(userId1.toString(), userId2.toString()));
-        skillVo.setSkillLevelId(testSkillLevel.getId().toString());
+        CreateSkillRequest request = new CreateSkillRequest();
+        request.setName("Java");
+        request.setDescription("Java Programming");
+        request.setUserIds(List.of(userId1, userId2));
+        request.setSkillLevelId(testSkillLevel.getId());
         
-        when(skillMapper.toEntity(skillVo)).thenReturn(newSkill);
         when(skillDataAccess.exists(any())).thenReturn(false);
-        when(skillDataAccess.save(newSkill)).thenReturn(testSkill);
+        when(skillDataAccess.save(any(Skill.class))).thenReturn(testSkill);
         when(skillDataAccess.findById(testSkill.getId())).thenReturn(Optional.of(testSkill));
         when(userGateway.existsUserById(userId1)).thenReturn(true);
         when(userGateway.existsUserById(userId2)).thenReturn(true);
         when(skillLevelDataAccess.findById(testSkillLevel.getId())).thenReturn(Optional.of(testSkillLevel));
         when(userSkillDataAccess.existsByUserIdAndSkillId(userId1, testSkill.getId())).thenReturn(false);
         when(userSkillDataAccess.existsByUserIdAndSkillId(userId2, testSkill.getId())).thenReturn(false);
-        when(skillMapper.toVo(testSkill)).thenReturn(skillVo);
+        when(skillMapper.toVo(testSkill)).thenReturn(testSkillVo);
+        Cache currentUserSkillsCache = mock(Cache.class);
+        when(cacheManager.getCache("currentUserSkills")).thenReturn(currentUserSkillsCache);
         
         // Act
-        SkillVo result = skillService.addSkill(skillVo);
+        SkillVo result = skillService.addSkill(request);
         
         // Assert
         assertNotNull(result);
         verify(userSkillDataAccess, times(2)).save(any(UserSkill.class));
+        verify(currentUserSkillsCache).evict("byuser:" + userId1);
+        verify(currentUserSkillsCache).evict("byuser:" + userId2);
     }
     
     @Test
@@ -1471,27 +1442,22 @@ class SkillServiceTest {
         // Arrange
         UUID userId = UUID.randomUUID();
         
-        Skill newSkill = new Skill();
-        newSkill.setName("Java");
-        newSkill.setDescription("Java Programming");
+        CreateSkillRequest request = new CreateSkillRequest();
+        request.setName("Java");
+        request.setDescription("Java Programming");
+        request.setUserIds(List.of(userId));
+        request.setSkillLevelId(null);
         
-        SkillVo skillVo = new SkillVo();
-        skillVo.setName("Java");
-        skillVo.setDescription("Java Programming");
-        skillVo.setUserIds(List.of(userId.toString()));
-        skillVo.setSkillLevelId(null);
-        
-        when(skillMapper.toEntity(skillVo)).thenReturn(newSkill);
         when(skillDataAccess.exists(any())).thenReturn(false);
-        when(skillDataAccess.save(newSkill)).thenReturn(testSkill);
+        when(skillDataAccess.save(any(Skill.class))).thenReturn(testSkill);
         when(skillDataAccess.findById(testSkill.getId())).thenReturn(Optional.of(testSkill));
         when(userGateway.existsUserById(userId)).thenReturn(true);
         when(skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(testSkill.getId())).thenReturn(List.of(testSkillLevel));
         when(userSkillDataAccess.existsByUserIdAndSkillId(userId, testSkill.getId())).thenReturn(false);
-        when(skillMapper.toVo(testSkill)).thenReturn(skillVo);
+        when(skillMapper.toVo(testSkill)).thenReturn(testSkillVo);
         
         // Act
-        SkillVo result = skillService.addSkill(skillVo);
+        SkillVo result = skillService.addSkill(request);
         
         // Assert
         assertNotNull(result);
@@ -1503,27 +1469,19 @@ class SkillServiceTest {
         // Arrange
         UUID invalidUserId = UUID.randomUUID();
         
-        Skill newSkill = new Skill();
-        newSkill.setName("Java");
-        newSkill.setDescription("Java Programming");
+        CreateSkillRequest request = new CreateSkillRequest();
+        request.setName("Java");
+        request.setDescription("Java Programming");
+        request.setUserIds(List.of(invalidUserId));
         
-        SkillVo skillVo = new SkillVo();
-        skillVo.setName("Java");
-        skillVo.setDescription("Java Programming");
-        skillVo.setUserIds(List.of(invalidUserId.toString()));
-        
-        when(skillMapper.toEntity(skillVo)).thenReturn(newSkill);
-        when(skillDataAccess.exists(any())).thenReturn(false);
-        when(skillDataAccess.save(newSkill)).thenReturn(testSkill);
-        when(skillDataAccess.findById(testSkill.getId())).thenReturn(Optional.of(testSkill));
         when(userGateway.existsUserById(invalidUserId)).thenReturn(false);
-        when(skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(testSkill.getId())).thenReturn(List.of(testSkillLevel));
 
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.addSkill(skillVo)
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
+                skillService.addSkill(request)
         );
         assertTrue(exception.getMessage().contains("User not found"));
+        verify(skillDataAccess, never()).save(any());
     }
 
     @Test
@@ -1532,32 +1490,27 @@ class SkillServiceTest {
         UUID userId = UUID.randomUUID();
         UUID invalidLevelId = UUID.randomUUID();
         
-        Skill newSkill = new Skill();
-        newSkill.setName("Java");
-        newSkill.setDescription("Java Programming");
+        CreateSkillRequest request = new CreateSkillRequest();
+        request.setName("Java");
+        request.setDescription("Java Programming");
+        request.setUserIds(List.of(userId));
+        request.setSkillLevelId(invalidLevelId);
         
-        SkillVo skillVo = new SkillVo();
-        skillVo.setName("Java");
-        skillVo.setDescription("Java Programming");
-        skillVo.setUserIds(List.of(userId.toString()));
-        skillVo.setSkillLevelId(invalidLevelId.toString());
-        
-        when(skillMapper.toEntity(skillVo)).thenReturn(newSkill);
         when(skillDataAccess.exists(any())).thenReturn(false);
-        when(skillDataAccess.save(newSkill)).thenReturn(testSkill);
+        when(skillDataAccess.save(any(Skill.class))).thenReturn(testSkill);
         when(skillDataAccess.findById(testSkill.getId())).thenReturn(Optional.of(testSkill));
         when(userGateway.existsUserById(userId)).thenReturn(true);
         when(skillLevelDataAccess.findById(invalidLevelId)).thenReturn(Optional.empty());
         
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                skillService.addSkill(skillVo)
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, () ->
+                skillService.addSkill(request)
         );
         assertEquals("Skill level not found", exception.getMessage());
     }
     
     @Test
-    void updateSkill_shouldRebindUsers_whenUserIdsProvided() {
+    void updateSkill_shouldRebindUsersAndEvictRemovedMember_whenUserIdsProvided() {
         // Arrange
         UUID userId1 = UUID.randomUUID();
         UUID userId2 = UUID.randomUUID();
@@ -1565,66 +1518,70 @@ class SkillServiceTest {
         existingBinding.setUserId(userId1);
         existingBinding.setSkill(testSkill);
         
-        SkillVo skillVo = new SkillVo();
-        skillVo.setId(testSkillId);
-        skillVo.setName("Java");
-        skillVo.setDescription("Java Programming");
-        skillVo.setUserIds(List.of(userId2.toString()));
-        skillVo.setSkillLevelId(testSkillLevel.getId().toString());
+        UpdateSkillRequest request = new UpdateSkillRequest();
+        request.setName("Java");
+        request.setDescription("Java Programming");
+        request.setUserIds(List.of(userId2));
+        request.setSkillLevelId(testSkillLevel.getId());
         
-        when(skillMapper.toEntity(skillVo)).thenReturn(testSkill);
         when(userSkillDataAccess.findBySkillId(testSkillId)).thenReturn(List.of(existingBinding));
         when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.of(testSkill));
         when(userGateway.existsUserById(userId2)).thenReturn(true);
         when(skillLevelDataAccess.findById(testSkillLevel.getId())).thenReturn(Optional.of(testSkillLevel));
         when(userSkillDataAccess.existsByUserIdAndSkillId(userId2, testSkillId)).thenReturn(false);
         
+        Cache currentUserSkillsCache = mock(Cache.class);
+        when(cacheManager.getCache("currentUserSkills")).thenReturn(currentUserSkillsCache);
+
         // Act
-        skillService.updateSkill(skillVo);
+        skillService.updateSkill(testSkillId, request);
         
         // Assert
         verify(userSkillDataAccess).deleteByUserIdAndSkillId(userId1, testSkillId);
         verify(userSkillDataAccess).save(any(UserSkill.class));
+        verify(currentUserSkillsCache).evict("byuser:" + userId1);
+        verify(currentUserSkillsCache).evict("byuser:" + userId2);
     }
     
     @Test
-    void updateSkill_shouldRemoveAllBindings_whenEmptyUserIds() {
+    void updateSkill_shouldRemoveAllBindingsAndEvictOldMembers_whenEmptyUserIds() {
         // Arrange
         UUID userId1 = UUID.randomUUID();
         UserSkill existingBinding = new UserSkill();
         existingBinding.setUserId(userId1);
         existingBinding.setSkill(testSkill);
         
-        SkillVo skillVo = new SkillVo();
-        skillVo.setId(testSkillId);
-        skillVo.setName("Java");
-        skillVo.setDescription("Java Programming");
-        skillVo.setUserIds(List.of());
+        UpdateSkillRequest request = new UpdateSkillRequest();
+        request.setName("Java");
+        request.setDescription("Java Programming");
+        request.setUserIds(List.of());
         
-        when(skillMapper.toEntity(skillVo)).thenReturn(testSkill);
+        when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.of(testSkill));
         when(userSkillDataAccess.findBySkillId(testSkillId)).thenReturn(List.of(existingBinding));
+        Cache currentUserSkillsCache = mock(Cache.class);
+        when(cacheManager.getCache("currentUserSkills")).thenReturn(currentUserSkillsCache);
         
         // Act
-        skillService.updateSkill(skillVo);
+        skillService.updateSkill(testSkillId, request);
         
         // Assert
         verify(userSkillDataAccess).deleteByUserIdAndSkillId(userId1, testSkillId);
         verify(userSkillDataAccess, never()).save(any(UserSkill.class));
+        verify(currentUserSkillsCache).evict("byuser:" + userId1);
     }
     
     @Test
     void updateSkill_shouldNotRebind_whenUserIdsNull() {
         // Arrange
-        SkillVo skillVo = new SkillVo();
-        skillVo.setId(testSkillId);
-        skillVo.setName("Java");
-        skillVo.setDescription("Java Programming");
-        skillVo.setUserIds(null);
+        UpdateSkillRequest request = new UpdateSkillRequest();
+        request.setName("Java");
+        request.setDescription("Java Programming");
+        request.setUserIds(null);
         
-        when(skillMapper.toEntity(skillVo)).thenReturn(testSkill);
+        when(skillDataAccess.findById(testSkillId)).thenReturn(Optional.of(testSkill));
         
         // Act
-        skillService.updateSkill(skillVo);
+        skillService.updateSkill(testSkillId, request);
         
         // Assert
         verify(userSkillDataAccess, never()).findBySkillId(any());

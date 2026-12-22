@@ -1,13 +1,16 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
-import com.example.BackendArchitectureLab.Vo.AiJobPostingVo;
 import com.example.BackendArchitectureLab.Service.IAiService;
+import com.example.BackendArchitectureLab.Util.AiModelPool;
+import com.example.BackendArchitectureLab.Vo.AiJobPostingVo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.util.List;
 
 @Slf4j
@@ -23,39 +26,40 @@ public class CompositeAiService implements IAiService {
     private final DeepSeekService deepSeekService;
     private final GitHubModelsService gitHubModelsService;
 
+    @Autowired(required = false)
+    private AiModelPool configuredModelPool;
+
+    private volatile AiModelPool fallbackModelPool;
+
     @Override
     public List<AiJobPostingVo> analyzeJobPostings(String companyName, String htmlContent) {
         String cleanText = cleanHtmlToText(htmlContent);
-        List<AiJobPostingVo> result;
-
-        result = tryService(geminiService, "Gemini", companyName, cleanText);
-        if (result != null) return result;
-
-        result = tryService(groqService, "Groq", companyName, cleanText);
-        if (result != null) return result;
-
-        result = tryService(deepSeekService, "DeepSeek", companyName, cleanText);
-        if (result != null) return result;
-
-        result = tryService(gitHubModelsService, "GitHub Models", companyName, cleanText);
-        if (result != null) return result;
-
-        log.error("All AI services failed for company: {}", companyName);
-        return List.of();
+        return resolveModelPool().analyzeJobPostings(companyName, cleanText);
     }
 
-    private List<AiJobPostingVo> tryService(IAiService service, String name, String companyName, String cleanText) {
-        try {
-            log.info("Trying {} API for company: {}", name, companyName);
-            List<AiJobPostingVo> result = service.analyzeJobPostings(companyName, cleanText);
-            if (result != null && !result.isEmpty()) {
-                return result;
-            }
-            log.warn("{} returned empty result for company: {}", name, companyName);
-        } catch (Exception e) {
-            log.warn("{} API failed for company: {}", name, companyName);
+    private AiModelPool resolveModelPool() {
+        if (configuredModelPool != null) {
+            return configuredModelPool;
         }
-        return null;
+        AiModelPool local = fallbackModelPool;
+        if (local == null) {
+            synchronized (this) {
+                local = fallbackModelPool;
+                if (local == null) {
+                    local = new AiModelPool(
+                            List.of(
+                                    new AiModelPool.ProviderSpec("gemini", 200_000, geminiService),
+                                    new AiModelPool.ProviderSpec("groq", 32_000, groqService),
+                                    new AiModelPool.ProviderSpec("deepseek", 120_000, deepSeekService),
+                                    new AiModelPool.ProviderSpec("github-models", 30_000, gitHubModelsService)),
+                            "gemini,groq,deepseek,github-models",
+                            Clock.systemUTC(),
+                            AiModelPool.PoolPolicy.defaults());
+                    fallbackModelPool = local;
+                }
+            }
+        }
+        return local;
     }
 
     private String cleanHtmlToText(String html) {

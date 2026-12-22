@@ -11,6 +11,7 @@ import com.example.BackendArchitectureLab.Entity.Skill;
 import com.example.BackendArchitectureLab.Entity.SkillLevel;
 import com.example.BackendArchitectureLab.Entity.UserProject;
 import com.example.BackendArchitectureLab.Entity.UserProjectSkill;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.ICompensationOutboxService;
 import com.example.BackendArchitectureLab.Service.IExternalSyncCommandService;
 import com.example.BackendArchitectureLab.Service.IProjectUserBindingService;
@@ -34,10 +35,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -70,21 +73,27 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
     @CacheEvict(value = "projectMemberSkills", key = "#projectId")
     public void bindUsersToProject(UUID projectId, List<String> userIds) {
         Project project = projectDataAccess.findById(projectId)
-                .orElseThrow(() -> new IllegalArgumentException("Project not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
 
         List<UUID> targetUserIds = userIds.stream()
                 .map(UUID::fromString)
                 .collect(Collectors.toCollection(ArrayList::new));
 
-        // 綁定每個使用者
-        for (UUID userId : targetUserIds) {
-            // 檢查是否已存在綁定
-            if (!userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)) {
+        Set<UUID> existingMemberIds = userProjectDataAccess.findByProjectId(projectId).stream()
+                .map(UserProject::getUserId)
+                .collect(Collectors.toSet());
+
+        List<UserProject> newBindings = new ArrayList<>();
+        for (UUID userId : new LinkedHashSet<>(targetUserIds)) {
+            if (!existingMemberIds.contains(userId)) {
                 UserProject userProject = new UserProject();
                 userProject.setUserId(userId);
                 userProject.setProject(project);
-                userProjectDataAccess.save(userProject);
+                newBindings.add(userProject);
             }
+        }
+        if (!newBindings.isEmpty()) {
+            userProjectDataAccess.saveAll(newBindings);
         }
     }
 
@@ -101,7 +110,7 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
         }
         for (UUID userId : userIds) {
             if (!userGateway.existsUserById(userId)) {
-                throw new IllegalArgumentException("User not found: " + userId);
+                throw new ResourceNotFoundException("User not found: " + userId);
             }
         }
     }
@@ -155,14 +164,15 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
     /**
      * 建立補償事件的狀態摘要（含數值摘要與還原所需的歷史 bindings 明細）
      */
-    private Map<String, Object> buildStateSnapshot(UUID projectId, Map<UUID, Map<UUID, UUID>> memberSkillsMap) {
+    private Map<String, Object> buildStateSnapshot(
+            UUID projectId,
+            Map<UUID, Map<UUID, UUID>> memberSkillsMap,
+            List<UserProjectSkill> existingBindings) {
         Map<String, Object> state = new HashMap<>();
         state.put("projectId", projectId.toString());
         state.put("memberCount", memberSkillsMap.size());
         state.put("skillsCount", memberSkillsMap.values().stream().mapToInt(Map::size).sum());
 
-        // 額外讀取目前的 user_project_skill 綁定，作為歷史 before-state 保存！
-        List<UserProjectSkill> existingBindings = userProjectSkillDataAccess.findByProjectId(projectId);
         List<Map<String, String>> bindingsList = existingBindings.stream().map(b -> {
             Map<String, String> m = new HashMap<>();
             m.put("userId", b.getUserId().toString());
@@ -181,13 +191,12 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
      * @param projectId 專案 ID
      * @param memberSkillsMap 成員技能等級對應
      * @param transactionId 補償交易 ID
-     * @return 建立的一致性快照 state
      */
     public void doRebindProjectMemberSkills(UUID projectId, Map<UUID, Map<UUID, UUID>> memberSkillsMap,
                                             UUID transactionId) {
         // 驗證專案存在
         Project project = projectDataAccess.findById(projectId)
-                .orElseThrow(() -> new IllegalArgumentException("Project not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
 
         // Touch 專案的 updatedTime 並強制 Flush（觸發 Auditing 與樂觀鎖 version 遞增），以進行補償時的樂觀防護。
         // 不變式：任何對 user_project_skill 的寫入（rebind / restore / 未來新增的直接綁定端點）都必須在同一個
@@ -195,42 +204,68 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
         project.setUpdatedTime(new Date());
         project = projectDataAccess.saveAndFlush(project);
 
+        // 單次讀取現有 user_project_skill 綁定，共用於補償快照與差異計算
+        List<UserProjectSkill> existingBindings = userProjectSkillDataAccess.findByProjectId(projectId);
+
         // 交易內建立 consistent snapshot
-        Map<String, Object> state = buildStateSnapshot(projectId, memberSkillsMap);
+        Map<String, Object> state = buildStateSnapshot(projectId, memberSkillsMap, existingBindings);
         state.put("expectedVersion", project.getVersion() != null ? project.getVersion() : 0L);
 
         // TRANSACTION_STARTED 與業務交易同 commit（rollback 時一併消失）
         compensationOutboxService.enqueueTransactionStarted(
                 transactionId, CompensationAction.PROJECT_MEMBER_SKILLS_REBIND, state);
 
-        // 驗證所有使用者已綁定到該專案
-        for (UUID userId : memberSkillsMap.keySet()) {
-            if (!userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)) {
-                throw new IllegalArgumentException(
-                        "User " + userId + " is not a member of project " + projectId
-                );
+        // 單次批次查詢專案成員，驗證所有目標使用者已綁定到該專案
+        if (!memberSkillsMap.isEmpty()) {
+            Set<UUID> projectMemberIds = userProjectDataAccess.findByProjectId(projectId).stream()
+                    .map(UserProject::getUserId)
+                    .collect(Collectors.toSet());
+            for (UUID userId : memberSkillsMap.keySet()) {
+                if (!projectMemberIds.contains(userId)) {
+                    throw new IllegalArgumentException(
+                            "User " + userId + " is not a member of project " + projectId
+                    );
+                }
             }
         }
 
-        // 驗證所有技能與等級存在
+        // 單次批次預載目標技能與等級，消除驗證與寫入雙重逐筆查詢（3N+ -> 常數次查詢）
+        Set<UUID> requestedSkillIds = new LinkedHashSet<>();
+        Set<UUID> requestedLevelIds = new LinkedHashSet<>();
+        for (Map<UUID, UUID> skillLevelMap : memberSkillsMap.values()) {
+            for (Map.Entry<UUID, UUID> entry : skillLevelMap.entrySet()) {
+                requestedSkillIds.add(entry.getKey());
+                requestedLevelIds.add(entry.getValue());
+            }
+        }
+        Map<UUID, Skill> skillById = requestedSkillIds.isEmpty()
+                ? Map.of()
+                : skillDataAccess.findAllById(new ArrayList<>(requestedSkillIds)).stream()
+                        .collect(Collectors.toMap(Skill::getId, Function.identity(), (left, right) -> left));
+        Map<UUID, SkillLevel> levelById = requestedLevelIds.isEmpty()
+                ? Map.of()
+                : skillLevelDataAccess.findAllById(new ArrayList<>(requestedLevelIds)).stream()
+                        .collect(Collectors.toMap(SkillLevel::getId, Function.identity(), (left, right) -> left));
+
         for (Map<UUID, UUID> skillLevelMap : memberSkillsMap.values()) {
             for (Map.Entry<UUID, UUID> entry : skillLevelMap.entrySet()) {
                 UUID skillId = entry.getKey();
                 UUID levelId = entry.getValue();
 
-                Skill skill = skillDataAccess.findById(skillId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill not found: " + skillId));
-                SkillLevel skillLevel = skillLevelDataAccess.findById(levelId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill level not found: " + levelId));
-
+                Skill skill = skillById.get(skillId);
+                if (skill == null) {
+                    throw new ResourceNotFoundException("Skill not found: " + skillId);
+                }
+                SkillLevel skillLevel = levelById.get(levelId);
+                if (skillLevel == null) {
+                    throw new ResourceNotFoundException("Skill level not found: " + levelId);
+                }
                 if (!skillLevel.getSkill().getId().equals(skillId)) {
                     throw new IllegalArgumentException("Skill level does not belong to skill");
                 }
             }
         }
 
-        // 取得現有的 user_project_skill 綁定
-        List<UserProjectSkill> existingBindings = userProjectSkillDataAccess.findByProjectId(projectId);
         Map<UUID, Map<UUID, UserProjectSkill>> existingMap = new HashMap<>();
         for (UserProjectSkill binding : existingBindings) {
             UUID userId = binding.getUserId();
@@ -244,12 +279,10 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
             Map<UUID, UserProjectSkill> userSkills = userEntry.getValue();
 
             if (!memberSkillsMap.containsKey(userId)) {
-                // 使用者不在目標清單，刪除該使用者在此專案的所有技能
                 for (UUID skillId : userSkills.keySet()) {
                     userProjectSkillDataAccess.deleteByUserIdAndProjectIdAndSkillId(userId, projectId, skillId);
                 }
             } else {
-                // 使用者在目標清單，刪除不在目標技能清單的技能
                 Map<UUID, UUID> targetSkills = memberSkillsMap.get(userId);
                 for (UUID skillId : userSkills.keySet()) {
                     if (!targetSkills.containsKey(skillId)) {
@@ -259,7 +292,8 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
             }
         }
 
-        // 新增或更新目標綁定
+        // 新增或更新目標綁定（直接複用預載實體並批次寫入）
+        List<UserProjectSkill> toPersist = new ArrayList<>();
         for (Map.Entry<UUID, Map<UUID, UUID>> memberEntry : memberSkillsMap.entrySet()) {
             UUID userId = memberEntry.getKey();
             Map<UUID, UUID> targetSkills = memberEntry.getValue();
@@ -273,23 +307,23 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
                         .get(skillId);
 
                 if (existingBinding == null) {
-                    // 新增
                     UserProjectSkill newBinding = new UserProjectSkill();
                     newBinding.setUserId(userId);
                     newBinding.setProject(project);
-                    newBinding.setSkill(skillDataAccess.findById(skillId).orElseThrow());
-                    newBinding.setSkillLevel(skillLevelDataAccess.findById(levelId).orElseThrow());
-                    userProjectSkillDataAccess.save(newBinding);
+                    newBinding.setSkill(skillById.get(skillId));
+                    newBinding.setSkillLevel(levelById.get(levelId));
+                    toPersist.add(newBinding);
                 } else {
-                    // 更新等級
                     UUID existingLevelId = existingBinding.getSkillLevel().getId();
                     if (!existingLevelId.equals(levelId)) {
-                        SkillLevel newLevel = skillLevelDataAccess.findById(levelId).orElseThrow();
-                        existingBinding.setSkillLevel(newLevel);
-                        userProjectSkillDataAccess.save(existingBinding);
+                        existingBinding.setSkillLevel(levelById.get(levelId));
+                        toPersist.add(existingBinding);
                     }
                 }
             }
+        }
+        if (!toPersist.isEmpty()) {
+            userProjectSkillDataAccess.saveAll(toPersist);
         }
 
         // COMMITTED 與業務資料同交易 commit（rollback 時一併消失）；失敗則由 rebind 層以 REQUIRES_NEW 寫入 FAILED
@@ -312,7 +346,7 @@ public class ProjectUserBindingService implements IProjectUserBindingService {
         }
 
         if (!projectDataAccess.existsById(projectId)) {
-            throw new IllegalArgumentException("Project not found");
+            throw new ResourceNotFoundException("Project not found");
         }
 
         Map<UUID, List<UserProjectSkill>> bindingsByUser = userProjectSkillDataAccess.findByProjectId(projectId)

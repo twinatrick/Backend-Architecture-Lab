@@ -2,9 +2,16 @@ package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.DataAccess.IFunctionDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IRoleFunctionDataAccess;
+import com.example.BackendArchitectureLab.Dto.Request.BatchFunctionDeleteItem;
+import com.example.BackendArchitectureLab.Dto.Request.BatchFunctionUpsertItem;
+import com.example.BackendArchitectureLab.Dto.Request.CreateFunctionRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateFunctionRequest;
 import com.example.BackendArchitectureLab.Entity.Function;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.FunctionMapper;
 import com.example.BackendArchitectureLab.Service.IFunctionCommandService;
+import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.IamLocalCacheManager;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import lombok.RequiredArgsConstructor;
@@ -14,8 +21,12 @@ import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -24,6 +35,7 @@ public class FunctionCommandService implements IFunctionCommandService {
     private final IRoleFunctionDataAccess roleFunctionDataAccess;
     private final FunctionMapper functionMapper;
     private final IamLocalCacheManager iamLocalCacheManager;
+    private final CacheExecutor cacheExecutor;
 
     @Override
     @Transactional
@@ -34,19 +46,19 @@ public class FunctionCommandService implements IFunctionCommandService {
         @CacheEvict(value = "functions", key = "'bynameparent:' + #result.name + ':' + (#result.parent != null ? #result.parent : '')"),
         @CacheEvict(value = "functions", key = "'all'")
     })
-    public FunctionVo addFunction(FunctionVo functionVo) {
-        Function function = functionMapper.toEntity(functionVo);
-        if (function.getId() != null) {
-            throw new IllegalArgumentException("Key must be null");
-        } else if (function.getName() == null) {
+    public FunctionVo addFunction(CreateFunctionRequest request) {
+        if (request == null || request.getName() == null || request.getName().isBlank()) {
             throw new IllegalArgumentException("Name must not be null");
-        } else {
-            String normalizedParent = function.getParent() != null ? function.getParent() : "";
-            function.setParent(normalizedParent);
-            if (!functionDataAccess.findFunctionByNameAndParent(function.getName(), normalizedParent).isEmpty()) {
-                throw new IllegalArgumentException("Name already exists");
-            }
         }
+        String normalizedParent = request.getParent() != null ? request.getParent() : "";
+        if (!functionDataAccess.findFunctionByNameAndParent(request.getName(), normalizedParent).isEmpty()) {
+            throw ResourceConflictException.duplicateName("Name already exists");
+        }
+        Function function = new Function();
+        function.setName(request.getName());
+        function.setParent(normalizedParent);
+        function.setSort(request.getSort());
+        function.setType(request.getType());
 
         FunctionVo saved = functionMapper.toVo(functionDataAccess.save(function));
         evictLocalPermissionCache();
@@ -56,34 +68,48 @@ public class FunctionCommandService implements IFunctionCommandService {
     @Override
     @Transactional
     @Caching(evict = {
-        @CacheEvict(value = "functions", key = "#functionVo.id"),
-        @CacheEvict(value = "functions", key = "'byname:' + #functionVo.name"),
-        @CacheEvict(value = "functions", key = "'bynameparent:' + #functionVo.name + ':' + (#functionVo.parent != null ? #functionVo.parent : '')"),
+        @CacheEvict(value = "functions", key = "#id.toString()", condition = "#id != null"),
         @CacheEvict(value = "functions", key = "'all'"),
         @CacheEvict(value = "roles", allEntries = true),
         @CacheEvict(value = "roleFunctions", allEntries = true),
         @CacheEvict(value = "userPermissionsVo", allEntries = true),
         @CacheEvict(value = "userInfo", allEntries = true)
     })
-    public void updateFunction(FunctionVo functionVo) {
-        Function function = functionMapper.toEntity(functionVo);
-        if (function.getId() == null) {
+    public void updateFunction(UUID id, UpdateFunctionRequest request) {
+        if (id == null) {
             throw new IllegalArgumentException("Key must not be null");
-        } else if (function.getName() == null) {
+        }
+        if (request == null || request.getName() == null || request.getName().isBlank()) {
             throw new IllegalArgumentException("Name must not be null");
         }
-        if (functionDataAccess.findById(function.getId()).isEmpty()) {
-            throw new IllegalArgumentException("Function not found");
-        }
-        String normalizedParent = function.getParent() != null ? function.getParent() : "";
-        function.setParent(normalizedParent);
-        boolean duplicateSibling = functionDataAccess.findFunctionByNameAndParent(function.getName(), normalizedParent)
+        Function existing = functionDataAccess.findById(id).orElseThrow(
+                () -> new ResourceNotFoundException("Function not found")
+        );
+        String oldName = existing.getName();
+        String oldParent = existing.getParent() != null ? existing.getParent() : "";
+        String normalizedParent = request.getParent() != null ? request.getParent() : "";
+        boolean duplicateSibling = functionDataAccess.findFunctionByNameAndParent(request.getName(), normalizedParent)
                 .stream()
-                .anyMatch(existing -> existing.getId() != null && !existing.getId().equals(function.getId()));
+                .anyMatch(sibling -> sibling.getId() != null && !sibling.getId().equals(id));
         if (duplicateSibling) {
-            throw new IllegalArgumentException("Name already exists");
+            throw ResourceConflictException.duplicateName("Name already exists");
         }
-        functionDataAccess.save(function);
+        existing.setName(request.getName());
+        existing.setParent(normalizedParent);
+        existing.setSort(request.getSort());
+        existing.setType(request.getType());
+        functionDataAccess.save(existing);
+
+        cacheExecutor.evict(
+                "functions",
+                id.toString(),
+                id,
+                "all",
+                "byname:" + oldName,
+                "bynameparent:" + oldName + ":" + oldParent,
+                "byname:" + request.getName(),
+                "bynameparent:" + request.getName() + ":" + normalizedParent
+        );
         evictLocalPermissionCache();
     }
 
@@ -96,12 +122,11 @@ public class FunctionCommandService implements IFunctionCommandService {
         @CacheEvict(value = "userPermissionsVo", allEntries = true),
         @CacheEvict(value = "userInfo", allEntries = true)
     })
-    public void deleteFunction(FunctionVo functionVo) {
-        Function function = functionMapper.toEntity(functionVo);
-        if (function.getId() == null) {
+    public void deleteFunction(UUID id) {
+        if (id == null) {
             throw new IllegalArgumentException("Key must not be null");
         }
-        List<UUID> subtreeIds = functionDataAccess.collectSubtreeIds(List.of(function.getId()));
+        List<UUID> subtreeIds = functionDataAccess.collectSubtreeIds(List.of(id));
         roleFunctionDataAccess.deleteByFunctionIds(subtreeIds);
         functionDataAccess.deleteByIds(subtreeIds);
         evictLocalPermissionCache();
@@ -116,15 +141,14 @@ public class FunctionCommandService implements IFunctionCommandService {
         @CacheEvict(value = "userPermissionsVo", allEntries = true),
         @CacheEvict(value = "userInfo", allEntries = true)
     })
-    public void deleteFunction(List<FunctionVo> function) {
-        // 批次刪除向下遞迴收集子孫節點並一併清除綁定與節點
-        if (function == null || function.isEmpty()) {
+    public void deleteFunctions(List<BatchFunctionDeleteItem> items) {
+        if (items == null || items.isEmpty()) {
             return;
         }
-        List<UUID> rootIds = function.stream()
-                .map(FunctionVo::getId)
-                .filter(id -> id != null && !id.isBlank())
-                .map(UUID::fromString)
+        List<UUID> rootIds = items.stream()
+                .filter(Objects::nonNull)
+                .map(BatchFunctionDeleteItem::getId)
+                .filter(Objects::nonNull)
                 .toList();
         if (rootIds.isEmpty()) {
             return;
@@ -144,17 +168,46 @@ public class FunctionCommandService implements IFunctionCommandService {
         @CacheEvict(value = "userPermissionsVo", allEntries = true),
         @CacheEvict(value = "userInfo", allEntries = true)
     })
-    public void saveFunction(List<FunctionVo> function) {
-        // 批次儲存無法精確反推 key，保留全量清除
-        if (function == null || function.isEmpty()) {
+    public void saveFunctions(List<BatchFunctionUpsertItem> items) {
+        if (items == null || items.isEmpty()) {
             return;
         }
-        List<Function> f = function.stream()
-                .map(functionMapper::toEntity)
+        List<UUID> existingIds = items.stream()
+                .filter(Objects::nonNull)
+                .map(BatchFunctionUpsertItem::getId)
+                .filter(Objects::nonNull)
+                .distinct()
                 .toList();
+        Map<UUID, Function> existingMap = existingIds.isEmpty()
+                ? Map.of()
+                : functionDataAccess.findAllById(existingIds).stream()
+                        .filter(entity -> entity.getId() != null)
+                        .collect(Collectors.toMap(Function::getId, entity -> entity, (first, second) -> first));
 
-        functionDataAccess.saveAll(f);
-        evictLocalPermissionCache();
+        List<Function> entitiesToSave = new ArrayList<>();
+        for (BatchFunctionUpsertItem item : items) {
+            if (item == null) {
+                continue;
+            }
+            if (item.getName() == null || item.getName().isBlank()) {
+                throw new IllegalArgumentException("Name must not be null");
+            }
+            Function target = item.getId() != null ? existingMap.get(item.getId()) : null;
+            if (target == null) {
+                target = new Function();
+                target.setId(item.getId());
+            }
+            target.setName(item.getName());
+            target.setParent(item.getParent() != null ? item.getParent() : "");
+            target.setSort(item.getSort());
+            target.setType(item.getType());
+            entitiesToSave.add(target);
+        }
+
+        if (!entitiesToSave.isEmpty()) {
+            functionDataAccess.saveAll(entitiesToSave);
+            evictLocalPermissionCache();
+        }
     }
 
     private void evictLocalPermissionCache() {

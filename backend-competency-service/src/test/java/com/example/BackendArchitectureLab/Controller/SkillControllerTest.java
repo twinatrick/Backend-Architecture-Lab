@@ -2,6 +2,8 @@ package com.example.BackendArchitectureLab.Controller;
 
 import com.example.BackendArchitectureLab.Service.ISkillCurrentUserService;
 import com.example.BackendArchitectureLab.Service.ISkillService;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.CurrentUserSkillVo;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
@@ -21,7 +23,6 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -41,7 +42,7 @@ class SkillControllerTest {
     @Test
     @DisplayName("addSkill 應呼叫 Service 新增技能")
     void testAddSkill() {
-        SkillVo request = new SkillVo();
+        CreateSkillRequest request = new CreateSkillRequest();
         request.setName("Java");
 
         SkillVo result = new SkillVo();
@@ -79,9 +80,8 @@ class SkillControllerTest {
     @Test
     @DisplayName("updateSkill 應呼叫 Service 更新技能")
     void testUpdateSkill() {
-        SkillVo request = new SkillVo();
+        UpdateSkillRequest request = new UpdateSkillRequest();
         UUID id = UUID.randomUUID();
-        request.setId(id);
         request.setName("Updated");
 
         ResponseType<String> response = controller.updateSkill(id, request);
@@ -89,7 +89,7 @@ class SkillControllerTest {
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals("技能更新成功", response.getData());
-        verify(skillService).updateSkill(request);
+        verify(skillService).updateSkill(id, request);
     }
 
     @Test
@@ -102,7 +102,7 @@ class SkillControllerTest {
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals("技能刪除成功", response.getData());
-        verify(skillService).deleteSkill(any(SkillVo.class));
+        verify(skillService).deleteSkill(id);
     }
 
     @Test

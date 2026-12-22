@@ -1,0 +1,23 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0007-meal-outbox-lease-and-status-states
+      author: architecture-lab
+      comment: 餐點 LINE Outbox 租約領取識別與完整狀態約束（支援交易外推播、過期租約恢復與耗盡告警狀態）
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE meal_line_notification_outbox ADD COLUMN claim_id UUID;
+              ALTER TABLE meal_line_notification_outbox ADD COLUMN lease_expires_at TIMESTAMP;
+              ALTER TABLE meal_line_notification_outbox DROP CONSTRAINT ck_meal_line_outbox_status;
+              ALTER TABLE meal_line_notification_outbox ADD CONSTRAINT ck_meal_line_outbox_status
+                CHECK (status IN ('PENDING', 'PROCESSING', 'SENT', 'FAILED', 'CANCELLED', 'ALERT'));
+              CREATE INDEX idx_meal_line_outbox_lease ON meal_line_notification_outbox (status, lease_expires_at);
+      rollback:
+        - sql:
+            sql: |
+              DROP INDEX idx_meal_line_outbox_lease;
+              ALTER TABLE meal_line_notification_outbox DROP CONSTRAINT ck_meal_line_outbox_status;
+              ALTER TABLE meal_line_notification_outbox ADD CONSTRAINT ck_meal_line_outbox_status
+                CHECK (status IN ('PENDING', 'SENT', 'FAILED'));
+              ALTER TABLE meal_line_notification_outbox DROP COLUMN lease_expires_at;
+              ALTER TABLE meal_line_notification_outbox DROP COLUMN claim_id;

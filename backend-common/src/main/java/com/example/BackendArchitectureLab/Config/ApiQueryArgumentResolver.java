@@ -58,7 +58,8 @@ public class ApiQueryArgumentResolver implements HandlerMethodArgumentResolver {
             value = apiQuery.defaultValue();
         }
 
-        if (value == null && apiQuery.required()) {
+        if ((value == null || (!StringUtils.hasText(value) && !StringUtils.hasText(apiQuery.defaultValue())))
+                && apiQuery.required()) {
             throw new MissingServletRequestParameterException(name, parameter.getParameterType().getSimpleName());
         }
 

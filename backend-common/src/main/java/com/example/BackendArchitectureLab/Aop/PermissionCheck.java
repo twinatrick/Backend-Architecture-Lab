@@ -89,17 +89,17 @@ public class PermissionCheck {
                 log.error("Permission check CircuitBreaker OPEN for user={}, path={}/{}/{}: {}",
                         email, module, layer, action, cb.getMessage());
                 throw new AppException("CIRCUIT_BREAKER_OPEN",
-                        "Permission service unavailable: circuit breaker open", HttpStatus.SERVICE_UNAVAILABLE.value());
+                        "權限服務暫時無法使用", HttpStatus.SERVICE_UNAVAILABLE.value());
             } else if (cause instanceof FeignException fe) {
                 log.error("Permission check Feign call failed for user={}, path={}/{}/{}: status={}, message={}",
                         email, module, layer, action, fe.status(), fe.getMessage());
                 throw new AppException("FEIGN_ERROR",
-                        "Permission service unavailable: " + fe.getMessage(), HttpStatus.SERVICE_UNAVAILABLE.value());
+                        "權限服務暫時無法使用", HttpStatus.SERVICE_UNAVAILABLE.value());
             } else {
                 log.error("Permission check local call failed for user={}, path={}/{}/{}: message={}",
                         email, module, layer, action, cause.getMessage());
                 throw new AppException("PERMISSION_ERROR",
-                        "Permission service unavailable: " + cause.getMessage(), HttpStatus.SERVICE_UNAVAILABLE.value());
+                        "權限服務暫時無法使用", HttpStatus.SERVICE_UNAVAILABLE.value());
             }
         }
 

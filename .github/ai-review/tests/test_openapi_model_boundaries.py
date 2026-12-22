@@ -174,3 +174,84 @@ def test_internal_uuid_id_field_still_requires_uuid_format():
     assert "restaurantLocationId" in findings[0]["problem"]
     assert 'format = "uuid"' in findings[0]["problem"]
 
+
+@pytest.mark.parametrize("code,expected_model", [
+    (
+        'class SampleController {\n'
+        '    @PostMapping\n'
+        '    public void create(@ApiBody(description = "使用者") UserVo body) {}\n'
+        '}\n',
+        "UserVo",
+    ),
+    (
+        'class SampleController {\n'
+        '    @PostMapping\n'
+        '    public void batch(\n'
+        '        @ApiBody(description = "角色清單")\n'
+        '        List<RoleVo> items\n'
+        '    ) {}\n'
+        '}\n',
+        "RoleVo",
+    ),
+    (
+        'import com.example.BackendArchitectureLab.Vo.AquarkUse.TimeRange;\n'
+        'class SampleController {\n'
+        '    @PostMapping("/averages")\n'
+        '    public void query(@ApiBody(description = "時間區間") TimeRange time) {}\n'
+        '}\n',
+        "TimeRange",
+    ),
+])
+def test_controller_api_body_rejects_vo_and_vo_package_models(code, expected_model):
+    findings = dto_checker.check_controller_openapi_contract(
+        "backend-iam-service/src/main/java/com/example/Controller/SampleController.java",
+        code,
+        code.splitlines(),
+    )
+    assert len(findings) == 1
+    assert expected_model in findings[0]["problem"]
+
+
+def test_controller_api_body_allows_request_and_query_dtos():
+    code = (
+        'class SampleController {\n'
+        '    @PostMapping\n'
+        '    public void create(@ApiBody(description = "新增角色") CreateRoleRequest request) {}\n'
+        '    @PostMapping("/averages")\n'
+        '    public void avg(@ApiBody(description = "查詢平均") AquarkAverageQuery query) {}\n'
+        '    @PostMapping("/{id}/roles/rebind")\n'
+        '    public void rebind(@ApiBody(description = "重綁") UserRoleRebindRequest request) {}\n'
+        '}\n'
+    )
+    findings = dto_checker.check_controller_openapi_contract(
+        "backend-iam-service/src/main/java/com/example/Controller/SampleController.java",
+        code,
+        code.splitlines(),
+    )
+    assert findings == []
+
+
+@pytest.mark.parametrize("bad_route", [
+    "/getFunctionByRole",
+    "/roleBindUser",
+    "/functionUnbindRole",
+    "/bindSkill",
+    "/personal/{projectId}/skill/bind",
+    "/getAverage",
+    "/getColumnNameList",
+    "/saveUser",
+])
+def test_controller_rejects_legacy_rpc_verb_routes(bad_route):
+    code = (
+        'class SampleController {\n'
+        f'    @PostMapping("{bad_route}")\n'
+        '    public void action() {}\n'
+        '}\n'
+    )
+    findings = dto_checker.check_controller_openapi_contract(
+        "backend-iam-service/src/main/java/com/example/Controller/SampleController.java",
+        code,
+        code.splitlines(),
+    )
+    assert len(findings) == 1
+    assert "RPC 動詞" in findings[0]["problem"]

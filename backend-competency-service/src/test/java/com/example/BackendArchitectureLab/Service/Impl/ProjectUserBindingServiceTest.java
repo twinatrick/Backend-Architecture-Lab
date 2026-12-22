@@ -11,6 +11,7 @@ import com.example.BackendArchitectureLab.Entity.Skill;
 import com.example.BackendArchitectureLab.Entity.SkillLevel;
 import com.example.BackendArchitectureLab.Entity.UserProject;
 import com.example.BackendArchitectureLab.Entity.UserProjectSkill;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.ICompensationOutboxService;
 import com.example.BackendArchitectureLab.Service.IExternalSyncCommandService;
 import com.example.BackendArchitectureLab.Service.IUserGateway;
@@ -101,7 +102,7 @@ class ProjectUserBindingServiceTest {
         UUID projectId = UUID.randomUUID();
         when(projectDataAccess.existsById(projectId)).thenReturn(false);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> projectUserBindingService.getProjectMemberSkills(projectId));
         assertEquals("Project not found", exception.getMessage());
     }
@@ -200,7 +201,7 @@ class ProjectUserBindingServiceTest {
         UUID projectId = UUID.randomUUID();
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.empty());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> projectUserBindingService.bindUsersToProject(projectId, List.of(UUID.randomUUID().toString())));
         assertEquals("Project not found", exception.getMessage());
     }
@@ -213,15 +214,21 @@ class ProjectUserBindingServiceTest {
         UUID existingUserId = UUID.randomUUID();
         UUID newUserId = UUID.randomUUID();
 
+        UserProject existing = new UserProject();
+        existing.setUserId(existingUserId);
+        existing.setProject(project);
+
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(existingUserId, projectId)).thenReturn(true);
-        when(userProjectDataAccess.existsByUserIdAndProjectId(newUserId, projectId)).thenReturn(false);
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(existing));
 
         projectUserBindingService.bindUsersToProject(
-                projectId, List.of(existingUserId.toString(), newUserId.toString()));
+                projectId, List.of(existingUserId.toString(), newUserId.toString(), newUserId.toString()));
 
-        verify(userProjectDataAccess).save(any(UserProject.class));
-        verify(userProjectDataAccess, times(2)).existsByUserIdAndProjectId(any(UUID.class), eq(projectId));
+        ArgumentCaptor<List<UserProject>> savedCaptor = ArgumentCaptor.forClass(List.class);
+        verify(userProjectDataAccess).saveAll(savedCaptor.capture());
+        assertEquals(1, savedCaptor.getValue().size());
+        assertEquals(newUserId, savedCaptor.getValue().get(0).getUserId());
+        verify(userProjectDataAccess, times(1)).findByProjectId(projectId);
     }
 
     @Test
@@ -236,7 +243,7 @@ class ProjectUserBindingServiceTest {
         UUID userId = UUID.randomUUID();
         when(userGateway.existsUserById(userId)).thenReturn(false);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> projectUserBindingService.validateUsersExist(List.of(userId)));
         assertEquals("User not found: " + userId, exception.getMessage());
     }
@@ -311,14 +318,24 @@ class ProjectUserBindingServiceTest {
         level.setSkill(skill);
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId, Map.of(skillId, levelId));
 
+        UserProject member = new UserProject();
+        member.setUserId(userId);
+        member.setProject(project);
+
         when(userGateway.existsUserById(userId)).thenReturn(true);
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
-        when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
-        when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(level));
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(member));
+        when(skillDataAccess.findAllById(any())).thenReturn(List.of(skill));
+        when(skillLevelDataAccess.findAllById(any())).thenReturn(List.of(level));
         when(userProjectSkillDataAccess.findByProjectId(projectId)).thenReturn(List.of());
 
         projectUserBindingService.rebindProjectMemberSkills(projectId, memberSkillsMap);
+
+        // 驗證批次查詢：既存綁定、專案成員、技能與等級皆僅批次讀取 1 次
+        verify(userProjectSkillDataAccess, times(1)).findByProjectId(projectId);
+        verify(userProjectDataAccess, times(1)).findByProjectId(projectId);
+        verify(skillDataAccess, times(1)).findAllById(any());
+        verify(skillLevelDataAccess, times(1)).findAllById(any());
 
         ArgumentCaptor<Map<String, Object>> stateCaptor = ArgumentCaptor.forClass(Map.class);
         ArgumentCaptor<UUID> txCaptor = ArgumentCaptor.forClass(UUID.class);
@@ -363,7 +380,7 @@ class ProjectUserBindingServiceTest {
         UUID userId = UUID.randomUUID();
         when(userGateway.existsUserById(userId)).thenReturn(false);
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ResourceNotFoundException.class,
                 () -> projectUserBindingService.rebindProjectMemberSkills(projectId, Map.of(userId, Map.of())));
 
         verify(compensationOutboxService, never()).enqueueCommitted(
@@ -378,7 +395,7 @@ class ProjectUserBindingServiceTest {
 
         when(userGateway.existsUserById(userId)).thenReturn(false);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> projectUserBindingService.rebindProjectMemberSkills(projectId, memberSkillsMap));
         assertEquals("User not found: " + userId, exception.getMessage());
 
@@ -400,7 +417,8 @@ class ProjectUserBindingServiceTest {
 
         when(userGateway.existsUserById(userId)).thenReturn(true);
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(false);
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of());
+        when(userProjectSkillDataAccess.findByProjectId(projectId)).thenReturn(List.of());
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> projectUserBindingService.rebindProjectMemberSkills(projectId, memberSkillsMap));
@@ -452,11 +470,14 @@ class ProjectUserBindingServiceTest {
         existingUser2.setSkillLevel(level1);
 
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId1, Map.of(skillId1, levelId1));
+        UserProject member1 = new UserProject();
+        member1.setUserId(userId1);
+        member1.setProject(project);
 
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId1, projectId)).thenReturn(true);
-        when(skillDataAccess.findById(skillId1)).thenReturn(Optional.of(skill1));
-        when(skillLevelDataAccess.findById(levelId1)).thenReturn(Optional.of(level1));
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(member1));
+        when(skillDataAccess.findAllById(any())).thenReturn(List.of(skill1));
+        when(skillLevelDataAccess.findAllById(any())).thenReturn(List.of(level1));
         when(userProjectSkillDataAccess.findByProjectId(projectId))
                 .thenReturn(List.of(existingBinding, existingUser2));
 
@@ -464,7 +485,7 @@ class ProjectUserBindingServiceTest {
 
         verify(userProjectSkillDataAccess).deleteByUserIdAndProjectIdAndSkillId(userId1, projectId, skillId2);
         verify(userProjectSkillDataAccess).deleteByUserIdAndProjectIdAndSkillId(userId2, projectId, skillId1);
-        verify(userProjectSkillDataAccess).save(any(UserProjectSkill.class));
+        verify(userProjectSkillDataAccess).saveAll(any());
     }
 
     @Test
@@ -496,16 +517,19 @@ class ProjectUserBindingServiceTest {
         existingBinding.setSkillLevel(level1);
 
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId, Map.of(skillId, levelId2));
+        UserProject member = new UserProject();
+        member.setUserId(userId);
+        member.setProject(project);
 
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
-        when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
-        when(skillLevelDataAccess.findById(levelId2)).thenReturn(Optional.of(level2));
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(member));
+        when(skillDataAccess.findAllById(any())).thenReturn(List.of(skill));
+        when(skillLevelDataAccess.findAllById(any())).thenReturn(List.of(level2));
         when(userProjectSkillDataAccess.findByProjectId(projectId)).thenReturn(List.of(existingBinding));
 
         projectUserBindingService.doRebindProjectMemberSkills(projectId, memberSkillsMap, UUID.randomUUID());
 
-        verify(userProjectSkillDataAccess).save(existingBinding);
+        verify(userProjectSkillDataAccess).saveAll(List.of(existingBinding));
         assertEquals(level2, existingBinding.getSkillLevel());
     }
 
@@ -519,7 +543,7 @@ class ProjectUserBindingServiceTest {
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId, Map.of());
 
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(false);
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of());
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> projectUserBindingService.doRebindProjectMemberSkills(projectId, memberSkillsMap, UUID.randomUUID()));
@@ -536,12 +560,15 @@ class ProjectUserBindingServiceTest {
         project.setId(projectId);
 
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId, Map.of(skillId, levelId));
+        UserProject member = new UserProject();
+        member.setUserId(userId);
+        member.setProject(project);
 
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
-        when(skillDataAccess.findById(skillId)).thenReturn(Optional.empty());
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(member));
+        when(skillDataAccess.findAllById(any())).thenReturn(List.of());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> projectUserBindingService.doRebindProjectMemberSkills(projectId, memberSkillsMap, UUID.randomUUID()));
         assertEquals("Skill not found: " + skillId, exception.getMessage());
     }
@@ -558,13 +585,16 @@ class ProjectUserBindingServiceTest {
         skill.setId(skillId);
 
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId, Map.of(skillId, levelId));
+        UserProject member = new UserProject();
+        member.setUserId(userId);
+        member.setProject(project);
 
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
-        when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
-        when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.empty());
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(member));
+        when(skillDataAccess.findAllById(any())).thenReturn(List.of(skill));
+        when(skillLevelDataAccess.findAllById(any())).thenReturn(List.of());
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> projectUserBindingService.doRebindProjectMemberSkills(projectId, memberSkillsMap, UUID.randomUUID()));
         assertEquals("Skill level not found: " + levelId, exception.getMessage());
     }
@@ -587,11 +617,14 @@ class ProjectUserBindingServiceTest {
         level.setSkill(otherSkill);
 
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId, Map.of(skillId, levelId));
+        UserProject member = new UserProject();
+        member.setUserId(userId);
+        member.setProject(project);
 
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
-        when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
-        when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(level));
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(member));
+        when(skillDataAccess.findAllById(any())).thenReturn(List.of(skill));
+        when(skillLevelDataAccess.findAllById(any())).thenReturn(List.of(level));
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> projectUserBindingService.doRebindProjectMemberSkills(projectId, memberSkillsMap, UUID.randomUUID()));
@@ -613,12 +646,15 @@ class ProjectUserBindingServiceTest {
         level.setSkill(skill);
 
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId, Map.of(skillId, levelId));
+        UserProject member = new UserProject();
+        member.setUserId(userId);
+        member.setProject(project);
 
         when(userGateway.existsUserById(userId)).thenReturn(true);
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
-        when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
-        when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(level));
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(member));
+        when(skillDataAccess.findAllById(any())).thenReturn(List.of(skill));
+        when(skillLevelDataAccess.findAllById(any())).thenReturn(List.of(level));
         when(userProjectSkillDataAccess.findByProjectId(projectId)).thenReturn(List.of());
         when(externalSyncCommandService.isEnabled()).thenReturn(true);
 
@@ -648,12 +684,15 @@ class ProjectUserBindingServiceTest {
         level.setSkill(skill);
 
         Map<UUID, Map<UUID, UUID>> memberSkillsMap = Map.of(userId, Map.of(skillId, levelId));
+        UserProject member = new UserProject();
+        member.setUserId(userId);
+        member.setProject(project);
 
         when(userGateway.existsUserById(userId)).thenReturn(true);
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(project));
-        when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
-        when(skillDataAccess.findById(skillId)).thenReturn(Optional.of(skill));
-        when(skillLevelDataAccess.findById(levelId)).thenReturn(Optional.of(level));
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(member));
+        when(skillDataAccess.findAllById(any())).thenReturn(List.of(skill));
+        when(skillLevelDataAccess.findAllById(any())).thenReturn(List.of(level));
         when(userProjectSkillDataAccess.findByProjectId(projectId)).thenReturn(List.of());
         when(externalSyncCommandService.isEnabled()).thenReturn(false);
 

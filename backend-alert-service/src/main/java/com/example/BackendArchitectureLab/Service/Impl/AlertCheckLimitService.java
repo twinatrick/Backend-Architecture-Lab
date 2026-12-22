@@ -1,9 +1,14 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Dto.Query.AlertCheckLimitSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateAlertCheckLimitRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateAlertCheckLimitRequest;
+import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Service.IAlertCheckLimitService;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
+import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
 import com.example.BackendArchitectureLab.DataAccess.IAlertCheckLimitDataAccess;
 import com.example.BackendArchitectureLab.Mapper.AlertCheckLimitMapper;
@@ -28,7 +33,10 @@ import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
@@ -46,6 +54,7 @@ public class AlertCheckLimitService implements IAlertCheckLimitService {
     private final IAlertCheckLimitDataAccess alertCheckLimitDataAccess;
     private final AlertCheckLimitMapper alertCheckLimitMapper;
     private final CacheManager cacheManager;
+    private final CacheExecutor cacheExecutor;
 
     @Override
     @Cacheable(value = "alertCheckLimits", key = "#id")
@@ -53,7 +62,7 @@ public class AlertCheckLimitService implements IAlertCheckLimitService {
         return transactionExecutor.executeReadOnly(() ->
                 alertCheckLimitDataAccess.findById(id)
                         .map(alertCheckLimitMapper::toVo)
-                        .orElseThrow(() -> new IllegalArgumentException("找不到指定的告警限制：" + id))
+                        .orElseThrow(() -> new ResourceNotFoundException("找不到指定的告警限制：" + id))
         );
     }
 
@@ -85,13 +94,34 @@ public class AlertCheckLimitService implements IAlertCheckLimitService {
     }
 
     @Override
+    public Map<String, Double> getLimitMapByTable(String tableName) {
+        if (tableName == null || tableName.isBlank()) {
+            throw new IllegalArgumentException("資料表名稱不可為空");
+        }
+        return transactionExecutor.executeReadOnly(() -> {
+            List<AlertCheckLimit> limits = alertCheckLimitDataAccess.findByTableName(tableName);
+            Map<String, Double> limitMap = new LinkedHashMap<>();
+            for (AlertCheckLimit limit : limits) {
+                if (limit.getColumnName() != null && !limit.getColumnName().isBlank()) {
+                    limitMap.putIfAbsent(limit.getColumnName(), limit.getLimitValue());
+                }
+            }
+            return Collections.unmodifiableMap(limitMap);
+        });
+    }
+
+    @Override
     @Transactional
-    @CachePut(value = "alertCheckLimit", key = "#tableName + '.' + #column")
+    @Caching(put = {
+        @CachePut(value = "alertCheckLimit", key = "#tableName + '.' + #column"),
+        @CachePut(value = "alertCheckLimits", key = "#result.id", condition = "#result != null && #result.id != null")
+    })
     public AlertCheckLimitVo insertLimit(String tableName, String column, double limitValue) {
         return doInsertLimit(tableName, column, limitValue);
     }
 
     private AlertCheckLimitVo doInsertLimit(String tableName, String column, double limitValue) {
+        validateLimitFields(tableName, column, limitValue);
         AlertCheckLimit alertCheckLimit = new AlertCheckLimit();
         alertCheckLimit.setTableName(tableName);
         alertCheckLimit.setColumnName(column);
@@ -106,29 +136,53 @@ public class AlertCheckLimitService implements IAlertCheckLimitService {
         }
         AlertCheckLimit limit = limitList.getFirst();
         limit.setLimitValue(limitValue);
-        alertCheckLimitDataAccess.save(limit);
-        return alertCheckLimitMapper.toVo(limit);
+        AlertCheckLimit saved = alertCheckLimitDataAccess.save(limit);
+        return alertCheckLimitMapper.toVo(saved);
     }
 
     @Override
     @Transactional
-    @CachePut(value = "alertCheckLimit", key = "#alertCheckLimitVo.tableName + '.' + #alertCheckLimitVo.columnName")
-    public AlertCheckLimitVo addLimit(AlertCheckLimitVo alertCheckLimitVo) {
+    @Caching(put = {
+        @CachePut(value = "alertCheckLimit", key = "#request.tableName + '.' + #request.columnName"),
+        @CachePut(value = "alertCheckLimits", key = "#result.id", condition = "#result != null && #result.id != null")
+    })
+    public AlertCheckLimitVo addLimit(CreateAlertCheckLimitRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("告警限制資料不得為空");
+        }
+        validateLimitFields(request.getTableName(), request.getColumnName(), request.getLimitValue());
         return doInsertLimit(
-                alertCheckLimitVo.getTableName(),
-                alertCheckLimitVo.getColumnName(),
-                alertCheckLimitVo.getLimitValue()
+                request.getTableName(),
+                request.getColumnName(),
+                request.getLimitValue()
         );
     }
 
     @Override
     @Transactional
     @Caching(evict = {
-        @CacheEvict(value = "alertCheckLimits", key = "#alertCheckLimitVo.id", condition = "#alertCheckLimitVo.id != null"),
-        @CacheEvict(value = "alertCheckLimit", key = "#alertCheckLimitVo.tableName + '.' + #alertCheckLimitVo.columnName")
+        @CacheEvict(value = "alertCheckLimits", key = "#id", condition = "#id != null"),
+        @CacheEvict(value = "alertCheckLimit", key = "#request.tableName + '.' + #request.columnName", condition = "#request != null")
     })
-    public AlertCheckLimitVo updateLimit(AlertCheckLimitVo alertCheckLimitVo) {
-        AlertCheckLimit updated = alertCheckLimitDataAccess.save(alertCheckLimitMapper.toEntity(alertCheckLimitVo));
+    public AlertCheckLimitVo updateLimit(UUID id, UpdateAlertCheckLimitRequest request) {
+        if (id == null) {
+            throw new IllegalArgumentException("告警限制 ID 不得為空");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("告警限制更新資料不得為空");
+        }
+        validateLimitFields(request.getTableName(), request.getColumnName(), request.getLimitValue());
+        AlertCheckLimit existing = alertCheckLimitDataAccess.findById(id)
+                .orElseThrow(() -> new AppException("NOT_FOUND", "找不到指定的告警限制", 404));
+        String previousLimitKey = existing.getTableName() + "." + existing.getColumnName();
+        existing.setTableName(request.getTableName());
+        existing.setColumnName(request.getColumnName());
+        existing.setLimitValue(request.getLimitValue());
+        AlertCheckLimit updated = alertCheckLimitDataAccess.save(existing);
+        String currentLimitKey = updated.getTableName() + "." + updated.getColumnName();
+        if (!previousLimitKey.equals(currentLimitKey)) {
+            cacheExecutor.evict("alertCheckLimit", previousLimitKey);
+        }
         return alertCheckLimitMapper.toVo(updated);
     }
 
@@ -140,12 +194,28 @@ public class AlertCheckLimitService implements IAlertCheckLimitService {
 
     @Override
     @Transactional
-    @Caching(evict = {
-        @CacheEvict(value = "alertCheckLimits", key = "#alertCheckLimitVo.id", condition = "#alertCheckLimitVo.id != null"),
-        @CacheEvict(value = "alertCheckLimit", key = "#alertCheckLimitVo.tableName + '.' + #alertCheckLimitVo.columnName")
-    })
-    public void deleteLimit(AlertCheckLimitVo alertCheckLimitVo) {
-        alertCheckLimitDataAccess.delete(alertCheckLimitMapper.toEntity(alertCheckLimitVo));
+    @CacheEvict(value = "alertCheckLimits", key = "#id", condition = "#id != null")
+    public void deleteLimit(UUID id) {
+        if (id == null) {
+            throw new IllegalArgumentException("告警限制 ID 不得為空");
+        }
+        AlertCheckLimit existing = alertCheckLimitDataAccess.findById(id)
+                .orElseThrow(() -> new AppException("NOT_FOUND", "找不到指定的告警限制", 404));
+        String limitKey = existing.getTableName() + "." + existing.getColumnName();
+        alertCheckLimitDataAccess.delete(existing);
+        cacheExecutor.evict("alertCheckLimit", limitKey);
+    }
+
+    private void validateLimitFields(String tableName, String columnName, Double limitValue) {
+        if (tableName == null || tableName.isBlank()) {
+            throw new IllegalArgumentException("目標資料表名稱不得為空白");
+        }
+        if (columnName == null || columnName.isBlank()) {
+            throw new IllegalArgumentException("目標監控欄位名稱不得為空白");
+        }
+        if (limitValue == null || !Double.isFinite(limitValue)) {
+            throw new IllegalArgumentException("檢測限制閾值必須為有效數值");
+        }
     }
     
     @Override

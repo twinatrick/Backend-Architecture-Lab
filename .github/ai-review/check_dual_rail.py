@@ -3,7 +3,7 @@ import re
 from typing import Any
 
 from check_rules import (
-    ALLOWED_STUBS,
+    ALLOWED_STUB_PATHS,
     NON_AGGREGATE_CONTROLLERS,
     PENDING_DUAL_RAIL_MIGRATION,
     RULE_FORBIDDEN_GETALL_ENDPOINT,
@@ -55,8 +55,8 @@ def check_unimplemented_stubs(
     """檢測程式碼中是否殘留未實作例外或未實作之 TODO 標記。"""
     if is_test:
         return []
-    filename = os.path.basename(path)
-    if filename in ALLOWED_STUBS:
+    normalized_path = path.replace("\\", "/").lstrip("./")
+    if normalized_path in ALLOWED_STUB_PATHS:
         return []
 
     findings: list[dict[str, Any]] = []
@@ -198,7 +198,7 @@ def check_missing_dual_rail_endpoints(
 
     has_stream = bool(
         re.search(
-            r"@GetMapping\b[^{};]*?\bFlux\s*<\s*ServerSentEvent",
+            r"@GetMapping\b[^{};]*?\b(?:SseEmitter|Flux\s*<\s*ServerSentEvent)",
             content,
             re.DOTALL,
         )

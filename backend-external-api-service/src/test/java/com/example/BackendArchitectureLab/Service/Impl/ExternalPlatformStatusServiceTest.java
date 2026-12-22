@@ -97,9 +97,9 @@ class ExternalPlatformStatusServiceTest {
         when(discordDiaryJda.getStatus()).thenReturn(JDA.Status.CONNECTED);
         when(discordDiaryJda.getGatewayPing()).thenReturn(50L);
 
-        when(discordGfSessionDataAccess.findAll()).thenReturn(List.of(new DiscordGfSession()));
-        when(discordSubscriptionDataAccess.findAll()).thenReturn(List.of(new DiscordSubscription()));
-        when(lineGfSessionDataAccess.findAll()).thenReturn(List.of(new LineGfSession()));
+        when(discordGfSessionDataAccess.count()).thenReturn(1L);
+        when(discordSubscriptionDataAccess.count()).thenReturn(1L);
+        when(lineGfSessionDataAccess.count()).thenReturn(1L);
 
         ExternalPlatformStatusVo status = service.getPlatformStatus();
 

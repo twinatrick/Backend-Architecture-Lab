@@ -1,0 +1,104 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0008-operational-incident-outbox
+      author: weakness-remediation
+      changes:
+        - createTable:
+            tableName: operational_incident_outbox
+            columns:
+              - column:
+                  name: id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: VARCHAR(255)
+              - column:
+                  name: updated_by
+                  type: VARCHAR(255)
+              - column:
+                  name: created_time
+                  type: TIMESTAMP
+              - column:
+                  name: updated_time
+                  type: TIMESTAMP
+              - column:
+                  name: source_event_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: incident_type
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: error_code
+                  type: VARCHAR(96)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: fault_scope
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: summary
+                  type: VARCHAR(500)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: diagnostic_sample
+                  type: VARCHAR(2048)
+              - column:
+                  name: occurred_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: attempt_count
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: next_attempt_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: claim_id
+                  type: UUID
+              - column:
+                  name: lease_expires_at
+                  type: TIMESTAMP
+              - column:
+                  name: reported_at
+                  type: TIMESTAMP
+              - column:
+                  name: last_error
+                  type: VARCHAR(500)
+        - createIndex:
+            indexName: idx_ext_incident_outbox_due
+            tableName: operational_incident_outbox
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: next_attempt_at
+        - createIndex:
+            indexName: idx_ext_incident_outbox_reported
+            tableName: operational_incident_outbox
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: reported_at

@@ -2,10 +2,14 @@ import os
 import re
 from typing import Any
 
-from check_openapi_models import get_public_api_model_set, is_internal_controller
+from check_openapi_models import (
+    BANNED_ROUTE_VERBS,
+    check_inbound_vo_and_rpc_routes,
+    get_public_api_model_set,
+    is_internal_controller,
+)
 from check_rules import (
     RULE_OPENAPI_DTO_CONTRACT,
-    RULE_RESTFUL_ENDPOINT_NAMING,
     make_finding,
 )
 
@@ -16,11 +20,6 @@ UUID_REGEX = re.compile(
 BANNED_FIELD_NAMES = frozenset({
     "string", "large", "small", "key", "roleArr",
     "deleteFunction", "saveMainFunction", "saveFunctionNewChild",
-})
-
-BANNED_ROUTE_VERBS = frozenset({
-    "/add", "/update", "/delete", "/create",
-    "/saveUser", "/updateUser", "/deleteUser",
 })
 
 PLACEHOLDER_REGEX = re.compile(r"^(?:TODO|todo|test|xxx|placeholder|\s*)$", re.IGNORECASE)
@@ -47,34 +46,16 @@ def check_controller_openapi_contract(
 ) -> list[dict[str, Any]]:
     if is_internal_controller(path, content):
         return []
-    findings: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = check_inbound_vo_and_rpc_routes(
+        path, content, lines, changed_lines=changed_lines
+    )
 
     for idx, raw_line in enumerate(lines, start=1):
         if changed_lines is not None and idx not in changed_lines:
             continue
         line = raw_line.lstrip("+- ").strip()
 
-        # 1. 檢查 RESTful 路由命名（攔截 RPC 式動詞路徑）
-        route_pattern = (
-            r'@(?:GetMapping|PostMapping|PutMapping|DeleteMapping|'
-            r'PatchMapping|RequestMapping)\s*\(\s*(?:(?:value|path)\s*=\s*)?["\']([^"\']+)["\']'
-        )
-        route_match = re.search(route_pattern, line)
-        if route_match:
-            route_path = route_match.group(1)
-            for banned_verb in BANNED_ROUTE_VERBS:
-                if banned_verb in route_path:
-                    findings.append(make_finding(
-                        path, idx, "HIGH", "COMPLIANCE",
-                        RULE_RESTFUL_ENDPOINT_NAMING,
-                        f"Controller 端點路由包含非標準 RPC 動詞 '{banned_verb}': {route_path}",
-                        raw_line.strip(),
-                        "違反《開發規範.md》§3.3 RESTful 路由命名標準，混亂的 RPC 動詞降低 API 一致性",
-                        "改為標準 RESTful 動詞（POST 新增、PUT /{id} 修改、DELETE /{id} 刪除）",
-                    ))
-                    break
-
-        # 2. 檢查 Request Body 參數（強制使用專屬 @ApiBody 複合註解）
+        # 1. 檢查 Request Body 參數（強制使用專屬 @ApiBody 複合註解）
         if "@RequestBody" in line and not line.startswith("//"):
             weak_map_pattern = r"@RequestBody\s+(?:@Valid\s+)?(?:Map<|HashMap<|JSONObject|JsonNode)"
             if re.search(weak_map_pattern, line):

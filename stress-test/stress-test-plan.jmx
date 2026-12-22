@@ -332,8 +332,8 @@ log.info(&quot;jwtToken property=&quot; + props.get(&quot;jwtToken&quot;))</stri
             </ResponseAssertion>
             <hashTree/>
           </hashTree>
-          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /api/aquarkData/getColumnNameList" enabled="true">
-            <stringProp name="HTTPSampler.path">/api/aquarkData/getColumnNameList</stringProp>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /api/aquarkData/columns" enabled="true">
+            <stringProp name="HTTPSampler.path">/api/aquarkData/columns</stringProp>
             <stringProp name="HTTPSampler.method">GET</stringProp>
             <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
             <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="HTTPArgumentsPanel" testclass="Arguments" testname="User Defined Variables">

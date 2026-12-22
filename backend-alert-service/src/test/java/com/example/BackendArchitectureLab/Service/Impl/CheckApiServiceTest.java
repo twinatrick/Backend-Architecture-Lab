@@ -1,18 +1,16 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
-import com.example.BackendArchitectureLab.Vo.AquarkUse.AquarkDataRaw;
-import com.example.BackendArchitectureLab.Vo.AquarkUse.RowData;
-import com.example.BackendArchitectureLab.Vo.AquarkUse.AquarkApiReturnVo;
 import com.example.BackendArchitectureLab.Event.AlarmEvent;
-import com.example.BackendArchitectureLab.Vo.AlertCheckLimitVo;
 import com.example.BackendArchitectureLab.Service.IAlarmService;
 import com.example.BackendArchitectureLab.Service.IAlertCheckLimitService;
 import com.example.BackendArchitectureLab.Service.IApiFetcher;
 import com.example.BackendArchitectureLab.Service.IAquarkDataCommandService;
+import com.example.BackendArchitectureLab.Vo.AquarkUse.AquarkApiReturnVo;
+import com.example.BackendArchitectureLab.Vo.AquarkUse.AquarkDataRaw;
+import com.example.BackendArchitectureLab.Vo.AquarkUse.RowData;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -22,13 +20,23 @@ import org.mockito.quality.Strictness;
 import java.io.IOException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -78,20 +86,8 @@ class CheckApiServiceTest {
         AquarkDataRaw data = createAquarkDataRaw(1f, 2f, 3f, 4f, 5f, 6f, 7f, 20f, 50f, 5f, 1f);
         data.setStation_id("ST-001");
         data.setTrans_time(now);
-        when(alertCheckLimitService.getLimit("aquark_data", "v1")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v2")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v3")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v4")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v5")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v6")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v7")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "temperature")).thenReturn(createLimitVo(30.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "moisture")).thenReturn(createLimitVo(60.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "rain_d")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "water_speed_aquark")).thenReturn(createLimitVo(5.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "echo")).thenReturn(createLimitVo(3.0));
 
-        List<AlarmEvent> result = checkApiService.checkValue(data);
+        List<AlarmEvent> result = checkApiService.checkValue(data, defaultLimits());
 
         assertTrue(result.isEmpty());
     }
@@ -103,24 +99,12 @@ class CheckApiServiceTest {
         data.setWaterSpeedAquark(8f);
         data.setStation_id("ST-001");
         data.setTrans_time(now);
-        when(alertCheckLimitService.getLimit("aquark_data", "v1")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v2")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v3")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v4")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v5")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v6")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v7")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "temperature")).thenReturn(createLimitVo(30.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "moisture")).thenReturn(createLimitVo(60.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "rain_d")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "water_speed_aquark")).thenReturn(createLimitVo(5.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "echo")).thenReturn(createLimitVo(3.0));
 
-        List<AlarmEvent> result = checkApiService.checkValue(data);
+        List<AlarmEvent> result = checkApiService.checkValue(data, defaultLimits());
 
         assertEquals(1, result.size());
-        String message = result.get(0).getMessage();
-        assertEquals("ERROR", result.get(0).getLevel());
+        String message = result.getFirst().getMessage();
+        assertEquals("ERROR", result.getFirst().getLevel());
         assertTrue(message.contains("ST-001"));
         assertTrue(message.contains("v1超出限制"));
         assertTrue(message.contains("v2超出限制"));
@@ -137,93 +121,25 @@ class CheckApiServiceTest {
     }
 
     @Test
-    void checkValue_whenSomeValuesExceedLimit_shouldOnlyIncludeExceededFields() {
+    void checkValue_whenSomeValuesExceedAndMissingThresholdExists_shouldSkipMissingThresholdSafely() {
         Timestamp now = Timestamp.valueOf(LocalDateTime.of(2024, 6, 27, 10, 0, 0));
-        AquarkDataRaw data = createAquarkDataRaw(1f, 2f, 3f, 4f, 5f, 6f, 7f, 20f, 50f, 5f, 1f);
-        data.setStation_id("ST-002");
-        data.setTrans_time(now);
-        when(alertCheckLimitService.getLimit("aquark_data", "v1")).thenReturn(createLimitVo(0.5));
-        when(alertCheckLimitService.getLimit("aquark_data", "v2")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v3")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v4")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v5")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v6")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v7")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "temperature")).thenReturn(createLimitVo(30.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "moisture")).thenReturn(createLimitVo(60.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "rain_d")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "water_speed_aquark")).thenReturn(createLimitVo(5.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "echo")).thenReturn(createLimitVo(3.0));
-
-        List<AlarmEvent> result = checkApiService.checkValue(data);
-
-        assertEquals(1, result.size());
-        String message = result.get(0).getMessage();
-        assertTrue(message.contains("v1超出限制"));
-        assertFalse(message.contains("v2超出限制"));
-        assertFalse(message.contains("temperature超出限制"));
-        assertFalse(message.contains("moisture超出限制"));
-        assertFalse(message.contains("rain_d超出限制"));
-    }
-
-    @Test
-    void checkValue_whenLimitIsNull_shouldThrowNullPointerException() {
-        Timestamp now = Timestamp.valueOf(LocalDateTime.of(2024, 6, 27, 10, 0, 0));
-        AquarkDataRaw data = createAquarkDataRaw(20f, 20f, 20f, 20f, 20f, 20f, 20f, 40f, 80f, 15f, 10f);
+        AquarkDataRaw data = createAquarkDataRaw(20f, 20f, 3f, 4f, 5f, 6f, 7f, 20f, 50f, 5f, 1f);
         data.setStation_id("ST-003");
         data.setTrans_time(now);
-        when(alertCheckLimitService.getLimit("aquark_data", "v1")).thenReturn(null);
-        when(alertCheckLimitService.getLimit("aquark_data", "v2")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v3")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v4")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v5")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v6")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v7")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "temperature")).thenReturn(createLimitVo(30.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "moisture")).thenReturn(createLimitVo(60.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "rain_d")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "water_speed_aquark")).thenReturn(createLimitVo(5.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "echo")).thenReturn(createLimitVo(3.0));
 
-        assertThrows(NullPointerException.class, () -> checkApiService.checkValue(data));
+        Map<String, Double> limits = new LinkedHashMap<>(defaultLimits());
+        limits.remove("v1"); // 缺少 v1 門檻時不得拋出 NPE
+
+        List<AlarmEvent> result = assertDoesNotThrow(() -> checkApiService.checkValue(data, limits));
+
+        assertEquals(1, result.size());
+        String message = result.getFirst().getMessage();
+        assertFalse(message.contains("v1超出限制"));
+        assertTrue(message.contains("v2超出限制"));
     }
 
     @Test
-    void getAquarkApiData_whenAllDataWithinLimits_shouldNotTriggerAlarm() throws IOException {
-        String jsonResponse = "{}";
-        RowData rowData = new RowData();
-        rowData.setStation_id("ST-001");
-        rowData.setObs_time("2024-06-27 10:00:00");
-        rowData.setRain_d(5f);
-        AquarkApiReturnVo returnVo = new AquarkApiReturnVo();
-        returnVo.setRaw(List.of(rowData));
-        AquarkDataRaw savedData = createAquarkDataRaw(1f, 2f, 3f, 4f, 5f, 6f, 7f, 25f, 55f, 5f, 1f);
-        savedData.setStation_id("ST-001");
-        savedData.setTrans_time(Timestamp.valueOf(LocalDateTime.of(2024, 6, 27, 10, 0, 0)));
-
-        when(apiFetcher.get(anyString())).thenReturn(jsonResponse);
-        when(objectMapper.readValue(jsonResponse, AquarkApiReturnVo.class)).thenReturn(returnVo);
-        when(aquarkDataCommandService.insertAquarkData(any(AquarkDataRaw.class))).thenReturn(savedData);
-        when(alertCheckLimitService.getLimit("aquark_data", "v1")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v2")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v3")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v4")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v5")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v6")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v7")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "temperature")).thenReturn(createLimitVo(30.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "moisture")).thenReturn(createLimitVo(60.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "rain_d")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "water_speed_aquark")).thenReturn(createLimitVo(5.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "echo")).thenReturn(createLimitVo(3.0));
-
-        checkApiService.getAquarkApiData();
-
-        verify(alarmService, never()).processAlarm(any());
-    }
-
-    @Test
-    void getAquarkApiData_whenDataExceedsLimit_shouldTriggerAlarm() throws IOException {
+    void getAquarkApiData_shouldBatchLoadLimitsOnceAndNotCallPerColumnGetLimit() throws IOException {
         String jsonResponse = "{}";
         RowData rowData = new RowData();
         rowData.setStation_id("ST-001");
@@ -238,52 +154,77 @@ class CheckApiServiceTest {
         when(apiFetcher.get(anyString())).thenReturn(jsonResponse);
         when(objectMapper.readValue(jsonResponse, AquarkApiReturnVo.class)).thenReturn(returnVo);
         when(aquarkDataCommandService.insertAquarkData(any(AquarkDataRaw.class))).thenReturn(savedData);
-        when(alertCheckLimitService.getLimit("aquark_data", "v1")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v2")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v3")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v4")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v5")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v6")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "v7")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "temperature")).thenReturn(createLimitVo(30.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "moisture")).thenReturn(createLimitVo(60.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "rain_d")).thenReturn(createLimitVo(10.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "water_speed_aquark")).thenReturn(createLimitVo(5.0));
-        when(alertCheckLimitService.getLimit("aquark_data", "echo")).thenReturn(createLimitVo(3.0));
-
-        checkApiService.getAquarkApiData();
-
-        verify(alarmService, times(1)).processAlarm(anyList());
-    }
-
-    @Test
-    void getAquarkApiData_whenIOException_shouldPropagate() throws IOException {
-        when(apiFetcher.get(anyString())).thenThrow(new IOException("API unavailable"));
-
-        assertThrows(IOException.class, () -> checkApiService.getAquarkApiData());
-    }
-
-    @Test
-    void getAquarkApiData_whenMultipleUrls_shouldFetchAll() throws IOException {
-        String jsonResponse = "{}";
-        RowData rowData = new RowData();
-        rowData.setStation_id("ST-001");
-        rowData.setObs_time("2024-06-27 10:00:00");
-        rowData.setRain_d(5f);
-        AquarkApiReturnVo returnVo = new AquarkApiReturnVo();
-        returnVo.setRaw(List.of(rowData));
-        AquarkDataRaw savedData = createAquarkDataRaw(1f, 2f, 3f, 4f, 5f, 6f, 7f, 25f, 55f, 5f, 1f);
-        savedData.setStation_id("ST-001");
-        savedData.setTrans_time(Timestamp.valueOf(LocalDateTime.of(2024, 6, 27, 10, 0, 0)));
-
-        when(apiFetcher.get(anyString())).thenReturn(jsonResponse);
-        when(objectMapper.readValue(jsonResponse, AquarkApiReturnVo.class)).thenReturn(returnVo);
-        when(aquarkDataCommandService.insertAquarkData(any(AquarkDataRaw.class))).thenReturn(savedData);
-        when(alertCheckLimitService.getLimit(anyString(), anyString())).thenReturn(createLimitVo(100.0));
+        when(alertCheckLimitService.getLimitMapByTable("aquark_data")).thenReturn(defaultLimits());
 
         checkApiService.getAquarkApiData();
 
         verify(apiFetcher, times(5)).get(anyString());
+        verify(aquarkDataCommandService, times(5)).insertAquarkData(any(AquarkDataRaw.class));
+        verify(alertCheckLimitService, times(1)).getLimitMapByTable("aquark_data");
+        verify(alertCheckLimitService, never()).getLimit(anyString(), anyString());
+        verify(alarmService, times(1)).processAlarm(anyList());
+    }
+
+    @Test
+    void getAquarkApiData_whenSingleUrlFails_shouldLogAndContinueRemainingUrls() throws IOException {
+        String okJson = "{\"ok\":true}";
+        RowData rowData = new RowData();
+        rowData.setStation_id("ST-002");
+        rowData.setObs_time("2024-07-06 10:00:00");
+        rowData.setRain_d(5f);
+        AquarkApiReturnVo returnVo = new AquarkApiReturnVo();
+        returnVo.setRaw(List.of(rowData));
+        AquarkDataRaw savedData = createAquarkDataRaw(1f, 2f, 3f, 4f, 5f, 6f, 7f, 25f, 55f, 5f, 1f);
+        savedData.setStation_id("ST-002");
+        savedData.setTrans_time(Timestamp.valueOf(LocalDateTime.of(2024, 7, 6, 10, 0, 0)));
+
+        when(apiFetcher.get("https://app.aquark.com.tw/api/raw/Angle2024/240627"))
+                .thenThrow(new IOException("Read timed out"));
+        when(apiFetcher.get("https://app.aquark.com.tw/api/raw/Angle2024/240706")).thenReturn(okJson);
+        when(apiFetcher.get("https://app.aquark.com.tw/api/raw/Angle2024/240708")).thenReturn(okJson);
+        when(apiFetcher.get("https://app.aquark.com.tw/api/raw/Angle2024/240709"))
+                .thenThrow(new IOException("HTTP 503"));
+        when(apiFetcher.get("https://app.aquark.com.tw/api/raw/Angle2024/240710")).thenReturn(okJson);
+
+        when(objectMapper.readValue(okJson, AquarkApiReturnVo.class)).thenReturn(returnVo);
+        when(aquarkDataCommandService.insertAquarkData(any(AquarkDataRaw.class))).thenReturn(savedData);
+        when(alertCheckLimitService.getLimitMapByTable("aquark_data")).thenReturn(defaultLimits());
+
+        assertDoesNotThrow(() -> checkApiService.getAquarkApiData());
+
+        verify(apiFetcher, times(5)).get(anyString());
+        verify(aquarkDataCommandService, times(3)).insertAquarkData(any(AquarkDataRaw.class));
+        verify(alertCheckLimitService, times(1)).getLimitMapByTable("aquark_data");
+        verify(alarmService, never()).processAlarm(any());
+    }
+
+    @Test
+    void getAquarkApiData_whenAllUrlsFail_shouldFinishGracefullyWithoutQueryingLimits() throws IOException {
+        when(apiFetcher.get(anyString())).thenThrow(new IOException("API unavailable"));
+
+        assertDoesNotThrow(() -> checkApiService.getAquarkApiData());
+
+        verify(apiFetcher, times(5)).get(anyString());
+        verify(alertCheckLimitService, never()).getLimitMapByTable(anyString());
+        verify(aquarkDataCommandService, never()).insertAquarkData(any(AquarkDataRaw.class));
+        verify(alarmService, never()).processAlarm(any());
+    }
+
+    private Map<String, Double> defaultLimits() {
+        Map<String, Double> limits = new LinkedHashMap<>();
+        limits.put("v1", 10.0);
+        limits.put("v2", 10.0);
+        limits.put("v3", 10.0);
+        limits.put("v4", 10.0);
+        limits.put("v5", 10.0);
+        limits.put("v6", 10.0);
+        limits.put("v7", 10.0);
+        limits.put("temperature", 30.0);
+        limits.put("moisture", 60.0);
+        limits.put("rain_d", 10.0);
+        limits.put("water_speed_aquark", 5.0);
+        limits.put("echo", 3.0);
+        return limits;
     }
 
     private AquarkDataRaw createAquarkDataRaw(float v1, float v2, float v3, float v4,
@@ -305,9 +246,5 @@ class CheckApiServiceTest {
         data.setEcho(echo);
         data.setWaterSpeedAquark(2f);
         return data;
-    }
-
-    private AlertCheckLimitVo createLimitVo(double limitValue) {
-        return new AlertCheckLimitVo(UUID.randomUUID(), "aquark_data", "test", limitValue);
     }
 }

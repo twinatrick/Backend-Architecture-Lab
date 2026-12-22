@@ -2,6 +2,8 @@ package com.example.BackendArchitectureLab.Service;
 
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Dto.Query.UserSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserRequest;
 import com.example.BackendArchitectureLab.Vo.UserVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import org.springframework.http.codec.ServerSentEvent;
@@ -11,9 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 public interface IUserService {
-    UserVo createUser(UserVo user);
-
-    List<UserVo> getUser();
+    UserVo createUser(CreateUserRequest request);
 
     List<UserVo> getUserByEmail(String email);
 
@@ -37,9 +37,7 @@ public interface IUserService {
      */
     BatchResultVo<UserVo> getUsersByIds(List<UUID> ids);
 
-    UserVo saveUser(UserVo user);
-
-    void saveUserWithRole(UserVo userVo);
+    void updateUser(UUID id, UpdateUserRequest request);
 
     /**
      * 刪除指定 ID 之使用者，並單向清除其所有 UserRole 關聯紀錄與快取。

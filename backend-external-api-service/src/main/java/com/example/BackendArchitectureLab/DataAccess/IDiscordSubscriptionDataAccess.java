@@ -27,6 +27,8 @@ public interface IDiscordSubscriptionDataAccess {
 
     Page<DiscordSubscription> searchSubscriptions(DiscordSubscriptionSearchQuery query);
 
+    long count();
+
     Optional<DiscordSubscription> findById(UUID id);
 
     DiscordSubscription save(DiscordSubscription subscription);

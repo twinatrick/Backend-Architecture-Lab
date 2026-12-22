@@ -1,6 +1,8 @@
 package com.example.BackendArchitectureLab.Config;
 
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
+import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiQuery;
+import io.swagger.v3.core.converter.ModelConverter;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
@@ -14,6 +16,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -44,6 +48,34 @@ public class SpringdocConfig {
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
                                 .bearerFormat("JWT")));
+    }
+
+    @Bean
+    public ModelConverter apiFieldRequiredModelConverter() {
+        return new ApiFieldRequiredModelConverter();
+    }
+
+    @Bean
+    public OperationCustomizer apiInputContractCustomizer() {
+        return (operation, handlerMethod) -> {
+            for (var parameter : handlerMethod.getMethodParameters()) {
+                RequestPart part = parameter.getParameterAnnotation(RequestPart.class);
+                if (part != null && part.required() && operation.getRequestBody() != null) {
+                    operation.getRequestBody().setRequired(true);
+                }
+                ApiQuery query = parameter.getParameterAnnotation(ApiQuery.class);
+                if (query == null || operation.getParameters() == null) {
+                    continue;
+                }
+                String name = StringUtils.hasText(query.name()) ? query.name() : parameter.getParameter().getName();
+                for (var documentedParameter : operation.getParameters()) {
+                    if ("query".equals(documentedParameter.getIn()) && name.equals(documentedParameter.getName())) {
+                        documentedParameter.setRequired(query.required() && !StringUtils.hasText(query.defaultValue()));
+                    }
+                }
+            }
+            return operation;
+        };
     }
 
     @Bean
