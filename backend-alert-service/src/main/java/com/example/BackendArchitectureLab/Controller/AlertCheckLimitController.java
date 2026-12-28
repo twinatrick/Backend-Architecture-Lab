@@ -12,6 +12,8 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequ
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationOk;
 import com.example.BackendArchitectureLab.Vo.AlertCheckLimitVo;
 import com.example.BackendArchitectureLab.Dto.Request.BatchIdsRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateAlertCheckLimitRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateAlertCheckLimitRequest;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
 import lombok.RequiredArgsConstructor;
@@ -57,8 +59,8 @@ public class AlertCheckLimitController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "新增告警限制", description = "為資料表欄位建立或更新一筆告警限制。")
     public ResponseType<AlertCheckLimitVo> addLimit(
-            @ApiBody(description = "告警限制資料") AlertCheckLimitVo alertCheckLimitVo) {
-        return ResponseType.Success(alertCheckLimitService.addLimit(alertCheckLimitVo), "告警限制新增成功");
+            @ApiBody(description = "告警限制資料") CreateAlertCheckLimitRequest request) {
+        return ResponseType.Success(alertCheckLimitService.addLimit(request), "告警限制新增成功");
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -75,9 +77,8 @@ public class AlertCheckLimitController {
     @ApiOperationBadRequest(summary = "更新告警限制", description = "更新一筆既有的告警限制。")
     public ResponseType<AlertCheckLimitVo> updateLimit(
             @ApiPath(description = "告警限制唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id,
-            @ApiBody(description = "告警限制更新資料") AlertCheckLimitVo alertCheckLimitVo) {
-        alertCheckLimitVo.setId(id);
-        return ResponseType.Success(alertCheckLimitService.updateLimit(alertCheckLimitVo), "告警限制更新成功");
+            @ApiBody(description = "告警限制更新資料") UpdateAlertCheckLimitRequest request) {
+        return ResponseType.Success(alertCheckLimitService.updateLimit(id, request), "告警限制更新成功");
     }
 
     @DeleteMapping("/{id}")
@@ -85,9 +86,7 @@ public class AlertCheckLimitController {
     @ApiOperationBadRequest(summary = "刪除告警限制", description = "刪除一筆告警限制。")
     public ResponseType<String> deleteLimit(
             @ApiPath(description = "告警限制唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id) {
-        AlertCheckLimitVo alertCheckLimitVo = new AlertCheckLimitVo();
-        alertCheckLimitVo.setId(id);
-        alertCheckLimitService.deleteLimit(alertCheckLimitVo);
+        alertCheckLimitService.deleteLimit(id);
         return ResponseType.Success("告警限制刪除成功");
     }
 

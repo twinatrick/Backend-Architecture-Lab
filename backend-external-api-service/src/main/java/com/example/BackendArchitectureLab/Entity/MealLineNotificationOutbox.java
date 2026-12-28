@@ -48,6 +48,12 @@ public class MealLineNotificationOutbox {
     @Column(name = "last_error", length = 500)
     private String lastError;
 
+    @Column(name = "claim_id")
+    private UUID claimId;
+
+    @Column(name = "lease_expires_at")
+    private Date leaseExpiresAt;
+
     @Column(name = "created_at", nullable = false)
     private Date createdAt;
 

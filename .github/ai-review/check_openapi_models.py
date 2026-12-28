@@ -7,7 +7,13 @@
 import logging
 import re
 from pathlib import Path
+from typing import Any
 
+from check_rules import (
+    RULE_OPENAPI_DTO_CONTRACT,
+    RULE_RESTFUL_ENDPOINT_NAMING,
+    make_finding,
+)
 from java_code_analyzer import strip_comments_and_strings
 
 BUILTIN_FRAMEWORK_TYPES = frozenset({
@@ -34,6 +40,22 @@ ENDPOINT_ANNOTATIONS = (
 )
 
 MODEL_DIR_KEYWORDS = ("/Vo/", "/vo/", "/Dto/", "/dto/")
+
+BANNED_ROUTE_VERBS = (
+    "/add", "/update", "/delete", "/create",
+    "/saveUser", "/updateUser", "/deleteUser",
+)
+
+RPC_SEGMENT_PREFIX_RE = re.compile(
+    r"^(?:add|create|insert|save|update|modify|edit|delete|remove|del|"
+    r"get|fetch|query|list|find|bind|unbind)(?:[A-Z0-9_-].*|$)"
+)
+RPC_SEGMENT_INFIX_RE = re.compile(r"^[a-z]+(?:Bind|Unbind)[A-Z][A-Za-z0-9_]*$")
+VO_IMPORT_RE = re.compile(r"^\s*import\s+[\w.]+\.Vo\.(?:[\w.]+\.)?([A-Z]\w*)\s*;", re.MULTILINE)
+MAPPING_PATH_RE = re.compile(
+    r"@(?:GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|RequestMapping)"
+    r"\s*\(\s*(?:(?:value|path)\s*=\s*)?[\"']([^\"']+)[\"']"
+)
 
 
 def _read_java_content(path: Path) -> str:
@@ -156,3 +178,113 @@ def get_public_api_model_set(repo_root: Path | None = None) -> set[str]:
     seed_models = extract_seed_models(controllers, class_to_path)
     _PUBLIC_API_MODELS_CACHE[repo_root] = expand_nested_models(seed_models, class_to_path)
     return set(_PUBLIC_API_MODELS_CACHE[repo_root])
+
+
+def detect_rpc_route_segment(route_path: str) -> str | None:
+    """檢測路由字串是否包含非資源導向之 RPC 動詞區段。"""
+    for banned_verb in BANNED_ROUTE_VERBS:
+        if route_path == banned_verb or route_path.startswith(f"{banned_verb}/"):
+            return banned_verb
+    for segment in route_path.split("/"):
+        if not segment or segment.startswith("{"):
+            continue
+        if RPC_SEGMENT_PREFIX_RE.match(segment) or RPC_SEGMENT_INFIX_RE.match(segment):
+            return f"/{segment}"
+    return None
+
+
+def _extract_api_body_parameter_type(snippet: str) -> str:
+    """自 @ApiBody 起始片段提取對應參數之 Java 型別宣告。"""
+    marker_idx = snippet.find("@ApiBody")
+    if marker_idx < 0:
+        return ""
+    cursor = marker_idx + len("@ApiBody")
+    while cursor < len(snippet) and snippet[cursor].isspace():
+        cursor += 1
+    if cursor < len(snippet) and snippet[cursor] == "(":
+        depth = 0
+        in_quote: str | None = None
+        while cursor < len(snippet):
+            char = snippet[cursor]
+            if in_quote:
+                if char == "\\" and cursor + 1 < len(snippet):
+                    cursor += 2
+                    continue
+                if char == in_quote:
+                    in_quote = None
+            elif char in ('"', "'"):
+                in_quote = char
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    cursor += 1
+                    break
+            cursor += 1
+    remainder = snippet[cursor:].strip()
+    while remainder.startswith("@"):
+        remainder = re.sub(r"^@\w+(?:\s*\([^)]*\))?\s*", "", remainder)
+    param_match = re.match(r"([A-Za-z0-9_<>,.?\[\] ]+?)\s+[a-z_][A-Za-z0-9_]*\b", remainder)
+    return param_match.group(1).strip() if param_match else ""
+
+
+def check_inbound_vo_and_rpc_routes(
+    path: str,
+    content: str,
+    lines: list[str],
+    changed_lines: set[int] | None = None,
+) -> list[dict[str, Any]]:
+    """檢查公開 Controller 是否違規以 @ApiBody 接收輸出 Vo 或宣告 RPC 動詞路由。"""
+    normalized_path = path.replace("\\", "/")
+    if "src/test/java/" in normalized_path or is_internal_controller(path, content):
+        return []
+
+    findings: list[dict[str, Any]] = []
+    vo_imports = set(VO_IMPORT_RE.findall(content))
+
+    for line_num, raw_line in enumerate(lines, start=1):
+        clean_line = raw_line.lstrip("+- ").strip()
+        if clean_line.startswith(("//", "*", "/*")):
+            continue
+
+        if changed_lines is None or line_num in changed_lines:
+            route_match = MAPPING_PATH_RE.search(clean_line)
+            if route_match:
+                route_path = route_match.group(1)
+                bad_segment = detect_rpc_route_segment(route_path)
+                if bad_segment:
+                    findings.append(make_finding(
+                        path, line_num, "HIGH", "COMPLIANCE",
+                        RULE_RESTFUL_ENDPOINT_NAMING,
+                        f"Controller 端點路由包含非標準 RPC 動詞 '{bad_segment}': {route_path}",
+                        raw_line.strip(),
+                        "違反《開發規範.md》§3.3 RESTful 路由命名標準，混亂的 RPC 動詞降低 API 一致性",
+                        "改為資源導向名詞路徑搭配標準 HTTP 動詞（GET/POST/PUT/DELETE）",
+                    ))
+
+        if "@ApiBody" in clean_line:
+            window_indices = range(line_num, min(line_num + 4, len(lines) + 1))
+            if changed_lines is not None and not any(
+                idx in changed_lines for idx in window_indices
+            ):
+                continue
+            window_text = " ".join(
+                lines[idx - 1].lstrip("+- ").strip() for idx in window_indices
+            )
+            param_type = _extract_api_body_parameter_type(window_text)
+            for token in re.findall(r"\b[A-Z][A-Za-z0-9_]*\b", param_type):
+                if token in BUILTIN_FRAMEWORK_TYPES:
+                    continue
+                if token.endswith(("Vo", "VO")) or token in vo_imports:
+                    findings.append(make_finding(
+                        path, line_num, "HIGH", "COMPLIANCE",
+                        RULE_OPENAPI_DTO_CONTRACT,
+                        f"Controller @ApiBody 嚴禁接收輸出模型 '{token}'，請改用專屬 Request/Query DTO",
+                        raw_line.strip(),
+                        "違反讀寫模型分離原則，共用輸出 VO 易導致客戶端偽造欄位且掩蓋真實必填條件",
+                        "於 Dto/Request 或 Dto/Query 建立專屬輸入契約模型並標註 @ApiDto/@ApiField",
+                    ))
+                    break
+
+    return findings

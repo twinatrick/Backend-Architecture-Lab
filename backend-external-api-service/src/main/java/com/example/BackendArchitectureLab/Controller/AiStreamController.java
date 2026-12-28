@@ -3,6 +3,7 @@ package com.example.BackendArchitectureLab.Controller;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiBody;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiControllerTag;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationAuth;
+import com.example.BackendArchitectureLab.Annotation.RequirePermission;
 import com.example.BackendArchitectureLab.Dto.Request.ChatRequest;
 import com.example.BackendArchitectureLab.Service.IChatCurrentUserService;
 import lombok.RequiredArgsConstructor;
@@ -19,11 +20,13 @@ import reactor.core.publisher.Flux;
 @RequestMapping("/ai/stream")
 @ApiControllerTag(name = "AI Stream", description = "AI 響應式串流推播 API")
 @RequiredArgsConstructor
+@RequirePermission(layer = "Ai")
 public class AiStreamController {
 
     private final IChatCurrentUserService chatCurrentUserService;
 
     @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RequirePermission("Edit")
     @ApiOperationAuth(summary = "AI 對話串流生成", description = "透過 Server-Sent Events (SSE) 逐字串流推播 AI 生成回應，支援非阻塞背壓與客戶端取消信號傳播。")
     public Flux<ServerSentEvent<String>> streamChat(@ApiBody(description = "AI 聊天串流請求內容") ChatRequest request) {
         return chatCurrentUserService.streamChatForCurrentUser(request)

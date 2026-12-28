@@ -6,12 +6,15 @@ import com.example.BackendArchitectureLab.Exception.AppException;
 import com.example.BackendArchitectureLab.Mapper.BotConfigMapper;
 import com.example.BackendArchitectureLab.Service.IBotConfigService;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
+import com.example.BackendArchitectureLab.Util.ChunkedSseStreamHelper;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Vo.BotConfigVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Query.BotConfigSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateBotConfigRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateBotConfigRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.CacheManager;
@@ -48,14 +51,6 @@ public class BotConfigService implements IBotConfigService {
     private final CacheManager cacheManager;
 
     @Override
-    @Transactional(readOnly = true)
-    public List<BotConfigVo> findAll() {
-        return botConfigDataAccess.findAll().stream()
-                .map(botConfigMapper::toVo)
-                .toList();
-    }
-
-    @Override
     public PageResult<BotConfigVo> searchBotConfigs(BotConfigSearchQuery query) {
         return transactionExecutor.executeReadOnly(() -> {
             SEARCH_SORT_POLICY.validate(query.getSortBy(), query.getSortDir());
@@ -72,62 +67,15 @@ public class BotConfigService implements IBotConfigService {
 
     @Override
     public Flux<ServerSentEvent<List<BotConfigVo>>> streamBotConfigsChunked(int chunkSize) {
-        final int safeChunkSize = Math.max(10, Math.min(chunkSize, 1000));
-
-        Flux<ServerSentEvent<List<BotConfigVo>>> dataFlux = Flux.<ServerSentEvent<List<BotConfigVo>>, Integer>generate(
-                () -> 0,
-                (page, sink) -> {
-                    try {
-                        Page<BotConfigVo> botConfigPage = transactionExecutor.executeReadOnly(() -> {
-                            PageRequest pageRequest = PageRequest.of(page, safeChunkSize, Sort.by(Sort.Direction.ASC, "id"));
-                            return botConfigDataAccess.findAllPaged(pageRequest)
-                                    .map(botConfigMapper::toVo);
-                        });
-
-                        List<BotConfigVo> content = botConfigPage.getContent();
-                        if (content.isEmpty()) {
-                            sink.complete();
-                            return page;
-                        }
-
-                        sink.next(ServerSentEvent.<List<BotConfigVo>>builder()
-                                .event("chunk")
-                                .id(String.valueOf(page))
-                                .data(content)
-                                .build());
-
-                        if (botConfigPage.isLast()) {
-                            sink.complete();
-                        }
-                        return page + 1;
-                    } catch (Exception ex) {
-                        log.error("Error streaming bot configs at page {}: {}", page, ex.getMessage(), ex);
-                        sink.error(ex);
-                        return page;
-                    }
-                }
-        ).subscribeOn(Schedulers.boundedElastic());
-
-        ServerSentEvent<List<BotConfigVo>> completeEvent = ServerSentEvent.<List<BotConfigVo>>builder()
-                .event("complete")
-                .data(List.of())
-                .build();
-
-        Flux<ServerSentEvent<List<BotConfigVo>>> heartbeatFlux = Flux.interval(Duration.ofSeconds(15))
-                .map(sequence -> ServerSentEvent.<List<BotConfigVo>>builder()
-                        .comment("keep-alive")
-                        .build());
-
-        return Flux.merge(Flux.concat(dataFlux, Flux.just(completeEvent)), heartbeatFlux)
-                .takeUntil(event -> "complete".equals(event.event()))
-                .doOnCancel(() -> log.info("Client cancelled bot configs stream"))
-                .onErrorResume(ex -> {
-                    log.error("Fatal error during bot configs streaming: {}", ex.getMessage(), ex);
-                    return Flux.just(ServerSentEvent.<List<BotConfigVo>>builder()
-                            .event("error")
-                            .data(List.of())
-                            .build());
-                });
+        return ChunkedSseStreamHelper.stream(
+                "bot configs",
+                chunkSize,
+                (page, safeChunkSize) -> transactionExecutor.executeReadOnly(() -> {
+                    PageRequest pageRequest = PageRequest.of(page, safeChunkSize, Sort.by(Sort.Direction.ASC, "id"));
+                    return botConfigDataAccess.findAllPaged(pageRequest)
+                            .map(botConfigMapper::toVo);
+                })
+        );
     }
 
     @Override
@@ -160,24 +108,21 @@ public class BotConfigService implements IBotConfigService {
 
     @Override
     @Transactional
-    public BotConfigVo create(BotConfigVo vo) {
-        BotConfig entity = botConfigMapper.toEntity(vo);
+    public BotConfigVo create(CreateBotConfigRequest request) {
+        BotConfig entity = botConfigMapper.toEntity(request);
         return botConfigMapper.toVo(botConfigDataAccess.save(entity));
     }
 
     @Override
     @Transactional
     @CacheEvict(value = "botConfigs", key = "#id")
-    public BotConfigVo update(UUID id, BotConfigVo vo) {
+    public BotConfigVo update(UUID id, UpdateBotConfigRequest request) {
         BotConfig existing = botConfigDataAccess.findById(id)
                 .orElseThrow(() -> new AppException("NOT_FOUND", "BotConfig not found", 404));
-        BotConfig updates = botConfigMapper.toEntity(vo);
-        existing.setPlatform(updates.getPlatform());
-        existing.setConfigKey(updates.getConfigKey());
-        existing.setConfigValue(updates.getConfigValue());
-        existing.setDescription(updates.getDescription());
-        existing.setCostLimitDaily(updates.getCostLimitDaily());
-        existing.setCostAlertAt(updates.getCostAlertAt());
+        existing.setPlatform(request.platform());
+        existing.setConfigKey(request.configKey());
+        existing.setConfigValue(request.configValue());
+        existing.setDescription(request.description());
         return botConfigMapper.toVo(botConfigDataAccess.save(existing));
     }
 

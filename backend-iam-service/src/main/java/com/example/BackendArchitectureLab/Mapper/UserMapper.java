@@ -42,10 +42,6 @@ public interface UserMapper {
     @Mapping(target = "permissions", ignore = true)
     UserVo toStreamVo(User user);
 
-    @Mapping(target = "id", expression = "java(userVo.getId() == null || userVo.getId().isBlank() ? null : java.util.UUID.fromString(userVo.getId()))")
-    @Mapping(target = "roles", ignore = true)
-    User toEntity(UserVo userVo);
-
     /**
      * CAUTION: This method accesses LAZY-loaded collections (user.getRoles(), role.getRoleFunctions()).
      * It MUST be called within an active @Transactional context.

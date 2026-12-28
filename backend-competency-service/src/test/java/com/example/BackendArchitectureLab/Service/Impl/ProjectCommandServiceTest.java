@@ -1,9 +1,13 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.CreateProjectRequest;
 import com.example.BackendArchitectureLab.Dto.Request.PersonalProjectRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateProjectRequest;
 import com.example.BackendArchitectureLab.Vo.ProjectVo;
 import com.example.BackendArchitectureLab.Entity.Project;
 import com.example.BackendArchitectureLab.Entity.UserProject;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.DataAccess.IProjectDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IProjectSkillDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserProjectDataAccess;
@@ -18,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.Collections;
@@ -90,57 +95,75 @@ class ProjectCommandServiceTest {
 
     @Test
     void addProject_shouldThrow_whenNameExists() {
-        ProjectVo vo = new ProjectVo();
-        vo.setName("Demo");
+        CreateProjectRequest request = new CreateProjectRequest();
+        request.setName("Demo");
 
-        Project entity = new Project();
-        entity.setName("Demo");
-
-        when(projectMapper.toEntity(vo)).thenReturn(entity);
         when(projectDataAccess.findByName("Demo")).thenReturn(List.of(new Project()));
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> projectCommandService.addProject(vo));
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class, () -> projectCommandService.addProject(request));
         assertEquals("Name already exists", exception.getMessage());
     }
 
     @Test
-    void deleteProject_shouldDeleteMappingsAndProject() {
+    void deleteProject_shouldDeleteMappingsAndProjectAndEvictMemberCaches() {
         UUID projectId = UUID.randomUUID();
+        UUID memberId = UUID.randomUUID();
 
-        ProjectVo vo = new ProjectVo();
-        vo.setId(projectId);
-        Project mapped = new Project();
-        mapped.setId(projectId);
         Project existing = new Project();
         existing.setId(projectId);
+        UserProject binding = new UserProject();
+        binding.setUserId(memberId);
+        binding.setProject(existing);
 
-        when(projectMapper.toEntity(vo)).thenReturn(mapped);
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(existing));
+        when(userProjectDataAccess.findByProjectId(projectId)).thenReturn(List.of(binding));
 
-        projectCommandService.deleteProject(vo);
+        projectCommandService.deleteProject(projectId);
 
         verify(projectSkillDataAccess).deleteByProjectId(projectId);
         verify(userProjectDataAccess).deleteByProjectId(projectId);
         verify(projectDataAccess).deleteById(projectId);
+        verify(projectUserBindingService).evictUserProjectsCache(memberId);
     }
 
     @Test
-    void updateProject_shouldSave_whenValid() {
+    void updateProject_shouldSaveManagedEntityAndPreserveVersion_whenValid() {
         UUID projectId = UUID.randomUUID();
 
-        ProjectVo vo = new ProjectVo();
-        vo.setId(projectId);
-        vo.setName("Updated");
+        Project existing = new Project();
+        existing.setId(projectId);
+        existing.setName("Original");
+        existing.setDescription("Old");
+        existing.setVersion(5L);
+        existing.setCreatedBy("admin");
 
-        Project mapped = new Project();
-        mapped.setId(projectId);
-        mapped.setName("Updated");
+        UpdateProjectRequest request = new UpdateProjectRequest();
+        request.setName("Updated");
+        request.setDescription("New Desc");
 
-        when(projectMapper.toEntity(vo)).thenReturn(mapped);
+        when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(existing));
 
-        projectCommandService.updateProject(vo);
+        projectCommandService.updateProject(projectId, request);
 
-        verify(projectDataAccess).save(any(Project.class));
+        assertEquals("Updated", existing.getName());
+        assertEquals("New Desc", existing.getDescription());
+        assertEquals(5L, existing.getVersion());
+        assertEquals("admin", existing.getCreatedBy());
+        verify(projectDataAccess).save(existing);
+    }
+
+    @Test
+    void updateProject_shouldThrow_whenProjectNotFound() {
+        UUID projectId = UUID.randomUUID();
+        UpdateProjectRequest request = new UpdateProjectRequest();
+        request.setName("Updated");
+
+        when(projectDataAccess.findById(projectId)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
+                () -> projectCommandService.updateProject(projectId, request));
+        assertEquals("Project not found", exception.getMessage());
+        verify(projectDataAccess, never()).save(any());
     }
 
     // ========== 管理者介面測試 ==========
@@ -151,28 +174,29 @@ class ProjectCommandServiceTest {
         UUID userId1 = UUID.randomUUID();
         UUID userId2 = UUID.randomUUID();
 
-        Project newProject = new Project();
-        newProject.setName("Java Project");
-        newProject.setDescription("Java Project Description");
+        CreateProjectRequest request = new CreateProjectRequest();
+        request.setName("Java Project");
+        request.setDescription("Java Project Description");
+        request.setUserIds(List.of(userId1, userId2));
 
         ProjectVo projectVo = new ProjectVo();
         projectVo.setName("Java Project");
         projectVo.setDescription("Java Project Description");
         projectVo.setUserIds(List.of(userId1.toString(), userId2.toString()));
 
-        when(projectMapper.toEntity(projectVo)).thenReturn(newProject);
         when(projectDataAccess.findByName("Java Project")).thenReturn(Collections.emptyList());
-        when(projectDataAccess.save(newProject)).thenReturn(testProject);
+        when(projectDataAccess.save(any(Project.class))).thenReturn(testProject);
         when(projectMapper.toVo(testProject)).thenReturn(projectVo);
 
         // Act
-        ProjectVo result = projectCommandService.addProject(projectVo);
+        ProjectVo result = projectCommandService.addProject(request);
 
         // Assert
         assertNotNull(result);
-        verify(projectUserBindingService).validateUsersExist(any());
+        verify(projectUserBindingService).validateUsersExist(List.of(userId1, userId2));
         verify(projectUserBindingService).bindUsersToProject(testProject.getId(), List.of(userId1.toString(), userId2.toString()));
-        verify(projectUserBindingService, times(2)).evictUserProjectsCache(any());
+        verify(projectUserBindingService).evictUserProjectsCache(userId1);
+        verify(projectUserBindingService).evictUserProjectsCache(userId2);
     }
 
     @Test
@@ -180,17 +204,17 @@ class ProjectCommandServiceTest {
         // Arrange
         UUID invalidUserId = UUID.randomUUID();
 
-        ProjectVo projectVo = new ProjectVo();
-        projectVo.setName("Java Project");
-        projectVo.setDescription("Java Project Description");
-        projectVo.setUserIds(List.of(invalidUserId.toString()));
+        CreateProjectRequest request = new CreateProjectRequest();
+        request.setName("Java Project");
+        request.setDescription("Java Project Description");
+        request.setUserIds(List.of(invalidUserId));
 
         doThrow(new IllegalArgumentException("User not found: " + invalidUserId))
                 .when(projectUserBindingService).validateUsersExist(any());
 
         // Act & Assert
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->
-                projectCommandService.addProject(projectVo)
+                projectCommandService.addProject(request)
         );
         assertTrue(exception.getMessage().contains("User not found"));
     }
@@ -198,22 +222,21 @@ class ProjectCommandServiceTest {
     @Test
     void addProject_shouldNotBindUsers_whenUserIdsNull() {
         // Arrange
-        Project newProject = new Project();
-        newProject.setName("Java Project");
-        newProject.setDescription("Java Project Description");
+        CreateProjectRequest request = new CreateProjectRequest();
+        request.setName("Java Project");
+        request.setDescription("Java Project Description");
+        request.setUserIds(null);
 
         ProjectVo projectVo = new ProjectVo();
         projectVo.setName("Java Project");
         projectVo.setDescription("Java Project Description");
-        projectVo.setUserIds(null);
 
-        when(projectMapper.toEntity(projectVo)).thenReturn(newProject);
         when(projectDataAccess.findByName("Java Project")).thenReturn(Collections.emptyList());
-        when(projectDataAccess.save(newProject)).thenReturn(testProject);
+        when(projectDataAccess.save(any(Project.class))).thenReturn(testProject);
         when(projectMapper.toVo(testProject)).thenReturn(projectVo);
 
         // Act
-        ProjectVo result = projectCommandService.addProject(projectVo);
+        ProjectVo result = projectCommandService.addProject(request);
 
         // Assert
         assertNotNull(result);
@@ -223,22 +246,21 @@ class ProjectCommandServiceTest {
     @Test
     void addProject_shouldNotBindUsers_whenUserIdsEmpty() {
         // Arrange
-        Project newProject = new Project();
-        newProject.setName("Java Project");
-        newProject.setDescription("Java Project Description");
+        CreateProjectRequest request = new CreateProjectRequest();
+        request.setName("Java Project");
+        request.setDescription("Java Project Description");
+        request.setUserIds(List.of());
 
         ProjectVo projectVo = new ProjectVo();
         projectVo.setName("Java Project");
         projectVo.setDescription("Java Project Description");
-        projectVo.setUserIds(List.of());
 
-        when(projectMapper.toEntity(projectVo)).thenReturn(newProject);
         when(projectDataAccess.findByName("Java Project")).thenReturn(Collections.emptyList());
-        when(projectDataAccess.save(newProject)).thenReturn(testProject);
+        when(projectDataAccess.save(any(Project.class))).thenReturn(testProject);
         when(projectMapper.toVo(testProject)).thenReturn(projectVo);
 
         // Act
-        ProjectVo result = projectCommandService.addProject(projectVo);
+        ProjectVo result = projectCommandService.addProject(request);
 
         // Assert
         assertNotNull(result);
@@ -246,60 +268,71 @@ class ProjectCommandServiceTest {
     }
 
     @Test
-    void updateProject_shouldRebindUsers_whenUserIdsProvided() {
+    void updateProject_shouldRebindUsersAndEvictRemovedMember_whenUserIdsProvided() {
         // Arrange
         UUID userId1 = UUID.randomUUID();
         UUID userId2 = UUID.randomUUID();
 
-        ProjectVo projectVo = new ProjectVo();
-        projectVo.setId(testId);
-        projectVo.setName("Updated Project");
-        projectVo.setDescription("Updated Description");
-        projectVo.setUserIds(List.of(userId2.toString()));
+        UserProject oldBinding = new UserProject();
+        oldBinding.setUserId(userId1);
+        oldBinding.setProject(testProject);
 
-        when(projectMapper.toEntity(projectVo)).thenReturn(testProject);
+        UpdateProjectRequest request = new UpdateProjectRequest();
+        request.setName("Updated Project");
+        request.setDescription("Updated Description");
+        request.setUserIds(List.of(userId2));
+
+        when(projectDataAccess.findById(testId)).thenReturn(Optional.of(testProject));
+        when(userProjectDataAccess.findByProjectId(testId)).thenReturn(List.of(oldBinding));
 
         // Act
-        projectCommandService.updateProject(projectVo);
+        projectCommandService.updateProject(testId, request);
 
         // Assert
-        verify(projectUserBindingService).validateUsersExist(any());
+        verify(projectUserBindingService).validateUsersExist(List.of(userId2));
         verify(userProjectDataAccess).deleteByProjectId(testId);
         verify(projectUserBindingService).bindUsersToProject(testId, List.of(userId2.toString()));
+        verify(projectUserBindingService).evictUserProjectsCache(userId1);
+        verify(projectUserBindingService).evictUserProjectsCache(userId2);
     }
 
     @Test
-    void updateProject_shouldRemoveAllBindings_whenEmptyUserIds() {
+    void updateProject_shouldRemoveAllBindingsAndEvictOldMembers_whenEmptyUserIds() {
         // Arrange
-        ProjectVo projectVo = new ProjectVo();
-        projectVo.setId(testId);
-        projectVo.setName("Updated Project");
-        projectVo.setDescription("Updated Description");
-        projectVo.setUserIds(List.of());
+        UUID userId1 = UUID.randomUUID();
+        UserProject oldBinding = new UserProject();
+        oldBinding.setUserId(userId1);
+        oldBinding.setProject(testProject);
 
-        when(projectMapper.toEntity(projectVo)).thenReturn(testProject);
+        UpdateProjectRequest request = new UpdateProjectRequest();
+        request.setName("Updated Project");
+        request.setDescription("Updated Description");
+        request.setUserIds(List.of());
+
+        when(projectDataAccess.findById(testId)).thenReturn(Optional.of(testProject));
+        when(userProjectDataAccess.findByProjectId(testId)).thenReturn(List.of(oldBinding));
 
         // Act
-        projectCommandService.updateProject(projectVo);
+        projectCommandService.updateProject(testId, request);
 
         // Assert
         verify(userProjectDataAccess).deleteByProjectId(testId);
         verify(projectUserBindingService, never()).bindUsersToProject(any(), any());
+        verify(projectUserBindingService).evictUserProjectsCache(userId1);
     }
 
     @Test
     void updateProject_shouldNotRebind_whenUserIdsNull() {
         // Arrange
-        ProjectVo projectVo = new ProjectVo();
-        projectVo.setId(testId);
-        projectVo.setName("Updated Project");
-        projectVo.setDescription("Updated Description");
-        projectVo.setUserIds(null);
+        UpdateProjectRequest request = new UpdateProjectRequest();
+        request.setName("Updated Project");
+        request.setDescription("Updated Description");
+        request.setUserIds(null);
 
-        when(projectMapper.toEntity(projectVo)).thenReturn(testProject);
+        when(projectDataAccess.findById(testId)).thenReturn(Optional.of(testProject));
 
         // Act
-        projectCommandService.updateProject(projectVo);
+        projectCommandService.updateProject(testId, request);
 
         // Assert
         verify(userProjectDataAccess, never()).deleteByProjectId(any());
@@ -368,7 +401,7 @@ class ProjectCommandServiceTest {
         when(projectDataAccess.findByName("Existing Project")).thenReturn(List.of(new Project()));
 
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceConflictException exception = assertThrows(ResourceConflictException.class,
                 () -> projectCommandService.addPersonalProject(UUID.randomUUID(), request));
         assertEquals("Name already exists", exception.getMessage());
     }
@@ -419,7 +452,7 @@ class ProjectCommandServiceTest {
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.empty());
 
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> projectCommandService.updatePersonalProject(UUID.randomUUID(), projectId, request));
         assertEquals("Project not found", exception.getMessage());
     }
@@ -438,7 +471,7 @@ class ProjectCommandServiceTest {
         when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(false);
 
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        AccessDeniedException exception = assertThrows(AccessDeniedException.class,
                 () -> projectCommandService.updatePersonalProject(userId, projectId, request));
         assertEquals("You are not the owner of this project", exception.getMessage());
     }
@@ -456,7 +489,7 @@ class ProjectCommandServiceTest {
         when(projectDataAccess.findById(projectId)).thenReturn(Optional.of(testProject));
         when(userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)).thenReturn(true);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        AccessDeniedException exception = assertThrows(AccessDeniedException.class,
                 () -> projectCommandService.updatePersonalProject(userId, projectId, request));
         assertEquals("Project assigned by admin is read-only", exception.getMessage());
     }

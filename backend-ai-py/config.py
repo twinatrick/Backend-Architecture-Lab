@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     diarization_env_name: str = "pyannote-env"
     # 語者分離模型名稱（由父程序注入子進程環境變數 DIARIZATION_MODEL）
     diarization_model: str = "pyannote/speaker-diarization-3.1"
+    stt_max_concurrent: int = 1
+    stt_max_queue_size: int = 2
+    stt_queue_timeout_sec: float = 15.0
+    stt_inference_timeout_sec: float = 280.0
+    stt_min_fallback_budget_sec: float = 15.0
+    stt_diarization_timeout_sec: float = 120.0
 
     tts_model_dir: str = "tts_models"
     gpt_sovit_url: str = "http://127.0.0.1:9880/tts"

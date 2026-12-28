@@ -5,6 +5,8 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiPath;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiQuery;
 import com.example.BackendArchitectureLab.Annotation.RequirePermission;
 import com.example.BackendArchitectureLab.Dto.Request.BatchIdsRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateProjectRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateProjectRequest;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Dto.Query.ProjectSearchQuery;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
@@ -46,8 +48,8 @@ public class ProjectController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "新增專案", description = "建立新的專案。")
     public ResponseType<ProjectVo> addProject(
-            @ApiBody(description = "專案資料") ProjectVo project) {
-        return ResponseType.Success(projectCommandService.addProject(project), "專案新增成功");
+            @ApiBody(description = "專案新增請求") CreateProjectRequest request) {
+        return ResponseType.Success(projectCommandService.addProject(request), "專案新增成功");
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -64,9 +66,8 @@ public class ProjectController {
     @ApiOperationBadRequest(summary = "更新專案", description = "更新指定 ID 之既有專案。")
     public ResponseType<String> updateProject(
             @ApiPath(description = "專案唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id,
-            @ApiBody(description = "專案更新資料") ProjectVo project) {
-        project.setId(id);
-        projectCommandService.updateProject(project);
+            @ApiBody(description = "專案更新請求") UpdateProjectRequest request) {
+        projectCommandService.updateProject(id, request);
         return ResponseType.Success("專案更新成功");
     }
 
@@ -75,9 +76,7 @@ public class ProjectController {
     @ApiOperationBadRequest(summary = "刪除專案", description = "刪除指定 ID 之專案。")
     public ResponseType<String> deleteProject(
             @ApiPath(description = "專案唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id) {
-        ProjectVo project = new ProjectVo();
-        project.setId(id);
-        projectCommandService.deleteProject(project);
+        projectCommandService.deleteProject(id);
         return ResponseType.Success("專案刪除成功");
     }
 

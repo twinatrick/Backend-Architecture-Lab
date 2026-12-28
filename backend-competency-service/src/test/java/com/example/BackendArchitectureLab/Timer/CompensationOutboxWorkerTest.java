@@ -3,6 +3,8 @@ package com.example.BackendArchitectureLab.Timer;
 import com.example.BackendArchitectureLab.Entity.CompensationOutboxEvent;
 import com.example.BackendArchitectureLab.DataAccess.ICompensationOutboxEventDataAccess;
 import com.example.BackendArchitectureLab.Service.ICompensationPublisher;
+import com.example.BackendArchitectureLab.Service.IOperationalIncidentOutboxService;
+import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Event.CompensationOutboxDeliveryStatus;
 import com.example.BackendArchitectureLab.Event.CompensationAction;
 import com.example.BackendArchitectureLab.Event.CompensationEvent;
@@ -43,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,6 +61,12 @@ class CompensationOutboxWorkerTest {
     @Mock
     private ICompensationPublisher compensationPublisher;
 
+    @Mock
+    private IOperationalIncidentOutboxService incidentOutboxService;
+
+    @Mock
+    private TransactionExecutor transactionExecutor;
+
     private CompensationOutboxWorker compensationOutboxWorker;
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
@@ -67,11 +76,17 @@ class CompensationOutboxWorkerTest {
     @BeforeEach
     void setUp() {
         publisherPool = Executors.newFixedThreadPool(2);
+        lenient().doAnswer(inv -> {
+            inv.<Runnable>getArgument(0).run();
+            return null;
+        }).when(transactionExecutor).runWritable(any());
         compensationOutboxWorker = new CompensationOutboxWorker(
                 outboxRepository,
                 compensationPublisher,
                 objectMapper,
-                publisherPool
+                publisherPool,
+                incidentOutboxService,
+                transactionExecutor
         );
         ReflectionTestUtils.setField(compensationOutboxWorker, "maxAttempts", 5);
         ReflectionTestUtils.setField(compensationOutboxWorker, "leaseSeconds", 300L);

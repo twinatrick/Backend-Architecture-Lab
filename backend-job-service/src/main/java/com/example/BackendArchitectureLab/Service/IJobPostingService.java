@@ -1,5 +1,7 @@
 package com.example.BackendArchitectureLab.Service;
 
+import com.example.BackendArchitectureLab.Dto.Request.UpdateJobPostingRequest;
+
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Request.CreateJobPostingRequest;
@@ -21,7 +23,7 @@ public interface IJobPostingService {
 
     BatchResultVo<JobPostingVo> getJobPostingsByIds(List<UUID> ids);
 
-    JobPostingVo updateJobPosting(JobPostingVo jobPostingVo);
+    JobPostingVo updateJobPosting(String id, UpdateJobPostingRequest request);
 
     void deleteJobPosting(String id);
 

@@ -133,8 +133,8 @@
           </collectionProp>
         </HeaderManager>
         <hashTree/>
-        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /api/aquarkData/getColumnNameList" enabled="true">
-          <stringProp name="HTTPSampler.path">/api/aquarkData/getColumnNameList</stringProp>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /api/aquarkData/columns" enabled="true">
+          <stringProp name="HTTPSampler.path">/api/aquarkData/columns</stringProp>
           <stringProp name="HTTPSampler.method">GET</stringProp>
         </HTTPSamplerProxy>
         <hashTree>

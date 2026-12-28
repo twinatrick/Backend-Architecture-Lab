@@ -3,6 +3,8 @@ import re
 from typing import Any
 
 from check_dependency_cycles import check_java_acyclic_and_lazy
+from check_http_timeouts import check_unbounded_http_clients
+from check_unbounded_queries import check_unbounded_service_queries
 from check_dual_rail import (
     check_forbidden_getall_endpoints,
     check_missing_dual_rail_endpoints,
@@ -75,8 +77,10 @@ def check_java_file(
         )
     )
 
-    # 未實作存根 (Stub) 檢測
+    # 未實作存根 (Stub)、外部 HTTP 逾時與 Service 無界查詢檢測
     findings.extend(check_unimplemented_stubs(path, lines, changed_lines, is_test))
+    findings.extend(check_unbounded_http_clients(path, content, lines, changed_lines, is_test))
+    findings.extend(check_unbounded_service_queries(path, content, lines, changed_lines, is_test))
 
     # 實體 Controller 雙軌獲取標準與禁制 getAll 端點檢測
     if is_controller and not is_test:

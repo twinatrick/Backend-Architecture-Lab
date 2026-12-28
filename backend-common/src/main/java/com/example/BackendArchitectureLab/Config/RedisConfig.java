@@ -141,7 +141,7 @@ public class RedisConfig implements CachingConfigurer {
         cacheConfigs.put("currentUserSkills", defaultConfig.entryTtl(withJitter(Duration.ofMinutes(10))));
         cacheConfigs.put("userJobLinks", defaultConfig.entryTtl(withJitter(Duration.ofMinutes(10))));
         cacheConfigs.put("userRoles", defaultConfig.entryTtl(withJitter(Duration.ofMinutes(10))));
-        cacheConfigs.put("aquarkDataAvg", defaultConfig.entryTtl(withJitter(Duration.ofMinutes(30))));
+        cacheConfigs.put("aquarkAverages", defaultConfig.entryTtl(withJitter(Duration.ofMinutes(30))));
         cacheConfigs.put("userVoiceUploads", defaultConfig.entryTtl(withJitter(Duration.ofMinutes(10))));
         cacheConfigs.put("voiceTranslations", defaultConfig.entryTtl(withJitter(Duration.ofMinutes(10))));
 

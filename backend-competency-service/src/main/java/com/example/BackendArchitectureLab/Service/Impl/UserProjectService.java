@@ -3,6 +3,7 @@ package com.example.BackendArchitectureLab.Service.Impl;
 import com.example.BackendArchitectureLab.DataAccess.IProjectDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserProjectDataAccess;
 import com.example.BackendArchitectureLab.Entity.UserProject;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.IUserGateway;
 import com.example.BackendArchitectureLab.Service.IUserProjectService;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
@@ -32,7 +33,7 @@ public class UserProjectService implements IUserProjectService {
 
         boolean userExists = userGateway.existsUserById(userId);
         if (!userExists) {
-            throw new IllegalArgumentException("User not found");
+            throw new ResourceNotFoundException("User not found");
         }
 
         Runnable rebindTask = () -> {
@@ -57,7 +58,7 @@ public class UserProjectService implements IUserProjectService {
                     UserProject userProject = new UserProject();
                     userProject.setUserId(userId);
                     userProject.setProject(projectDataAccess.findById(targetProjectId)
-                            .orElseThrow(() -> new IllegalArgumentException("Project not found")));
+                            .orElseThrow(() -> new ResourceNotFoundException("Project not found")));
                     userProjectDataAccess.save(userProject);
                 }
             }

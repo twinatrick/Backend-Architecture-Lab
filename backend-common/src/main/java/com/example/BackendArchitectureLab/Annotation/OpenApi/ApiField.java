@@ -13,7 +13,7 @@ import java.lang.annotation.Target;
  * 專案標準 DTO/VO 欄位標記註解。
  * 強制標註欄位中文說明、範例值、必填性與格式。
  */
-@Target({ElementType.FIELD, ElementType.METHOD})
+@Target({ElementType.FIELD, ElementType.METHOD, ElementType.RECORD_COMPONENT})
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @Schema
@@ -31,6 +31,7 @@ public @interface ApiField {
     /**
      * 是否為必填欄位
      */
+    @AliasFor(annotation = Schema.class, attribute = "required")
     boolean required() default false;
 
     @AliasFor(annotation = Schema.class, attribute = "format")

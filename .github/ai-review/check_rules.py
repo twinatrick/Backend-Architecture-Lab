@@ -50,17 +50,32 @@ RULE_SELF_INVOCATION_BYPASS = (
 RULE_CIRCULAR_DEPENDENCY = "開發規範 §5.10 有向無環依賴圖（嚴禁環形依賴 DAG）規範"
 RULE_SPRING_CIRCULAR_REF_CONFIG = "開發規範 §1.4/§5.10 嚴禁開啟 allow-circular-references 規範"
 RULE_JPA_CHILD_CASCADE = "開發規範 §5.10.1 JPA 實體單向級聯規範（禁止 @ManyToOne 反向 Cascade REMOVE/ALL）"
+RULE_EXTERNAL_HTTP_TIMEOUT = "開發規範 §9.3 外部 HTTP 客戶端與跨服務呼叫逾時預算規範"
+RULE_UNBOUNDED_SERVICE_QUERY = (
+    "開發規範 §3.3/§5 禁止 Service 層無界全表查詢、findAll().size() 與記憶體截取規範"
+)
 
-PENDING_DUAL_RAIL_MIGRATION = frozenset({
-    "DiaryController",
-    "UsageController",
-})
+PENDING_DUAL_RAIL_MIGRATION = frozenset()
 
 SHARED_JAVA_MODULES = ("backend-common",)
 
-ALLOWED_STUBS = frozenset({
-    "ExternalSyncServiceImpl.java",
-})
+BOUNDED_DICTIONARY_FINDALL_REASONS: dict[str, str] = {
+    "RoleService.java": "系統角色字典快取載入（有限管理角色集，寫入時主動失效快取）。",
+    "FunctionQueryService.java": "三層權限功能節點樹字典快取載入（固定系統功能樹）。",
+    "FunctionHierarchyService.java": "三層權限功能節點樹重排後回傳完整功能樹字典。",
+    "AlertCheckLimitService.java": "水情欄位告警門檻字典快取載入（固定業務欄位門檻集）。",
+}
+
+ALLOWED_STUB_PATHS: dict[str, dict[str, str]] = {
+    (
+        "backend-competency-service/src/main/java/"
+        "com/example/BackendArchitectureLab/Service/Impl/ExternalSyncServiceImpl.java"
+    ): {
+        "reason": "尚未選定外部職能同步接收端契約，預設 external-sync.enabled=false 停用，避免無契約假造外部 POST。",
+        "review_when": "正式選定外部同步平台與 API 契約並啟用 external-sync.enabled=true 時移除此例外。",
+    },
+}
+ALLOWED_STUBS = frozenset(ALLOWED_STUB_PATHS)
 
 JPA_BUILTIN_METHODS = frozenset({
     "save", "saveAll", "saveAndFlush", "findById", "existsById",

@@ -1,0 +1,418 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0003-operational-incident-inbox
+      author: backend-architecture-lab
+      changes:
+        - createTable:
+            tableName: operational_incident
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: incident_code
+                  type: varchar(48)
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: group_key
+                  type: varchar(320)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: round_number
+                  type: int
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_service
+                  type: varchar(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: incident_type
+                  type: varchar(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: error_code
+                  type: varchar(96)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: fault_scope
+                  type: varchar(96)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: varchar(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: acknowledged
+                  type: boolean
+                  constraints:
+                    nullable: false
+              - column:
+                  name: acknowledged_by
+                  type: varchar(128)
+              - column:
+                  name: acknowledged_at
+                  type: timestamp
+              - column:
+                  name: resolved_by
+                  type: varchar(128)
+              - column:
+                  name: resolved_at
+                  type: timestamp
+              - column:
+                  name: resolution_note
+                  type: varchar(512)
+              - column:
+                  name: summary
+                  type: varchar(256)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: occurrence_count
+                  type: bigint
+                  constraints:
+                    nullable: false
+              - column:
+                  name: unnotified_count
+                  type: bigint
+                  constraints:
+                    nullable: false
+              - column:
+                  name: window_started_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+              - column:
+                  name: window_occurrence_count
+                  type: int
+                  constraints:
+                    nullable: false
+              - column:
+                  name: first_occurred_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_occurred_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_notified_at
+                  type: timestamp
+              - column:
+                  name: created_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: operational_incident
+            columnNames: group_key, round_number
+            constraintName: uk_operational_incident_group_round
+        - createIndex:
+            tableName: operational_incident
+            indexName: idx_operational_incident_status_updated
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: updated_at
+        - createIndex:
+            tableName: operational_incident
+            indexName: idx_operational_incident_group_status
+            columns:
+              - column:
+                  name: group_key
+              - column:
+                  name: status
+        - createTable:
+            tableName: operational_incident_dedup
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: source_service
+                  type: varchar(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_event_id
+                  type: varchar(192)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: incident_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  name: received_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: operational_incident_dedup
+            columnNames: source_service, source_event_id
+            constraintName: uk_operational_incident_dedup_source_event
+        - createIndex:
+            tableName: operational_incident_dedup
+            indexName: idx_operational_incident_dedup_incident
+            columns:
+              - column:
+                  name: incident_id
+        - createTable:
+            tableName: operational_incident_sample
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: incident_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_event_id
+                  type: varchar(192)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sanitized_sample
+                  type: varchar(4096)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: captured_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: operational_incident_sample
+            indexName: idx_operational_incident_sample_incident
+            columns:
+              - column:
+                  name: incident_id
+              - column:
+                  name: captured_at
+        - createTable:
+            tableName: operational_notification_attempt
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: incident_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  name: incident_code
+                  type: varchar(48)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: channel
+                  type: varchar(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: trigger_type
+                  type: varchar(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: varchar(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: attempt_count
+                  type: int
+                  constraints:
+                    nullable: false
+              - column:
+                  name: next_attempt_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+              - column:
+                  name: snapshot_count
+                  type: bigint
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payload_summary
+                  type: varchar(1024)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_http_status
+                  type: int
+              - column:
+                  name: last_error
+                  type: varchar(512)
+              - column:
+                  name: created_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: operational_notification_attempt
+            indexName: idx_operational_notif_due
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: next_attempt_at
+        - createIndex:
+            tableName: operational_notification_attempt
+            indexName: idx_operational_notif_incident
+            columns:
+              - column:
+                  name: incident_id
+        - createTable:
+            tableName: operational_dead_letter_record
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: dedup_key
+                  type: varchar(192)
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: incident_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  name: dlt_topic
+                  type: varchar(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: original_topic
+                  type: varchar(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: partition_num
+                  type: int
+                  constraints:
+                    nullable: false
+              - column:
+                  name: record_offset
+                  type: bigint
+                  constraints:
+                    nullable: false
+              - column:
+                  name: error_code
+                  type: varchar(96)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: headers_summary
+                  type: varchar(1024)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: raw_payload
+                  type: varbinary(8192)
+              - column:
+                  name: payload_truncated
+                  type: boolean
+                  constraints:
+                    nullable: false
+              - column:
+                  name: received_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: operational_dead_letter_record
+            indexName: idx_operational_dlt_received
+            columns:
+              - column:
+                  name: received_at
+        - createIndex:
+            tableName: operational_dead_letter_record
+            indexName: idx_operational_dlt_incident
+            columns:
+              - column:
+                  name: incident_id
+        - createTable:
+            tableName: operational_incident_audit_log
+            columns:
+              - column:
+                  name: id
+                  type: uuid
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: incident_id
+                  type: uuid
+                  constraints:
+                    nullable: false
+              - column:
+                  name: action
+                  type: varchar(48)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: operator_id
+                  type: varchar(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: note
+                  type: varchar(512)
+              - column:
+                  name: created_at
+                  type: timestamp
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: operational_incident_audit_log
+            indexName: idx_operational_audit_incident
+            columns:
+              - column:
+                  name: incident_id
+              - column:
+                  name: created_at

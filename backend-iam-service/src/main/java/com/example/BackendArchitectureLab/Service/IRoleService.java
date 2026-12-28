@@ -5,16 +5,19 @@ import com.example.BackendArchitectureLab.Vo.RoleVo;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import com.example.BackendArchitectureLab.Vo.UserVo;
 import com.example.BackendArchitectureLab.Dto.Query.RoleSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateRoleRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateRoleRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
+import java.util.UUID;
 
 public interface IRoleService {
-    RoleVo addRole(RoleVo role);
+    RoleVo addRole(CreateRoleRequest request);
 
-    RoleVo addRoleWithFunctions(RoleVo role);
+    RoleVo addRoleWithFunctions(CreateRoleRequest request);
 
     List<RoleVo> getRole();
 
@@ -28,11 +31,11 @@ public interface IRoleService {
      */
     BatchResultVo<RoleVo> getRolesByIds(List<String> ids);
 
-    RoleVo updateRole(RoleVo role);
+    RoleVo updateRole(UUID id, UpdateRoleRequest request);
 
-    RoleVo updateRoleWithFunctions(RoleVo role);
+    RoleVo updateRoleWithFunctions(UUID id, UpdateRoleRequest request);
 
-    void deleteRole(RoleVo role);
+    void deleteRole(UUID roleId);
 
     void roleBindFunction(String roleId, List<String> functionIds);
 

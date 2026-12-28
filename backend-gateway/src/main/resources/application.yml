@@ -19,20 +19,6 @@ spring:
         password: ${NACOS_PASSWORD:nacos}
     gateway:
       routes:
-        - id: ai-py-health
-          uri: ${AI_PY_URL:http://host.docker.internal:5001}
-          predicates:
-            - Path=/api/ai-py/health
-          filters:
-            - SetPath=/health
-
-        - id: ai-py-service
-          uri: ${AI_PY_URL:http://host.docker.internal:5001}
-          predicates:
-            - Path=/api/ai-py/**,/api/stt/**,/api/tts/**,/api/chat/**
-          filters:
-            - StripPrefix=1
-
         - id: iam-stream
           uri: lb://iam-service
           predicates:
@@ -65,6 +51,20 @@ spring:
           metadata:
             response-timeout: 120000
             connect-timeout: 10000
+
+        - id: job-scrape-cloud-ai
+          uri: lb://job-service
+          predicates:
+            - Path=/api/job-posting/scrape/**
+          filters:
+            - StripPrefix=1
+            - name: CircuitBreaker
+              args:
+                name: cloudAiCircuitBreaker
+                fallbackUri: forward:/fallback
+          metadata:
+            connect-timeout: 2000
+            response-timeout: ${GATEWAY_CLOUD_AI_RESPONSE_TIMEOUT_MS:185000}
 
         - id: job-service
           uri: lb://job-service
@@ -99,10 +99,21 @@ spring:
                 name: competencyCircuitBreaker
                 fallbackUri: forward:/fallback
 
+        - id: ai-stream
+          uri: lb://external-api-service
+          predicates:
+            - Path=/api/ai/stream/**
+          filters:
+            - StripPrefix=1
+            - AddResponseHeader=X-Accel-Buffering, no
+          metadata:
+            connect-timeout: 5000
+            response-timeout: ${GATEWAY_AI_STREAM_RESPONSE_TIMEOUT_MS:900000}
+
         - id: external-api-stream
           uri: lb://external-api-service
           predicates:
-            - Path=/api/ai/stream/**,/api/external/config/stream/**,/api/external/config/stream,/api/external/discord/sessions/stream/**,/api/external/discord/sessions/stream,/api/external/discord/subscriptions/stream/**,/api/external/discord/subscriptions/stream
+            - Path=/api/external/config/stream/**,/api/external/config/stream,/api/external/discord/sessions/stream/**,/api/external/discord/sessions/stream,/api/external/discord/subscriptions/stream/**,/api/external/discord/subscriptions/stream,/api/external/diary/stream/**,/api/external/diary/stream,/api/external/usage/stream/**,/api/external/usage/stream
           filters:
             - StripPrefix=1
             - AddResponseHeader=X-Accel-Buffering, no
@@ -110,10 +121,38 @@ spring:
             response-timeout: 120000
             connect-timeout: 10000
 
+        - id: ai-sidecar-chat
+          uri: lb://external-api-service
+          predicates:
+            - Path=/api/ai/chat
+          filters:
+            - StripPrefix=1
+            - name: CircuitBreaker
+              args:
+                name: sidecarChatCircuitBreaker
+                fallbackUri: forward:/fallback
+          metadata:
+            connect-timeout: 2000
+            response-timeout: ${GATEWAY_SIDECAR_CHAT_RESPONSE_TIMEOUT_MS:75000}
+
+        - id: ai-sidecar-speech
+          uri: lb://external-api-service
+          predicates:
+            - Path=/api/stt/**,/api/ai/tts
+          filters:
+            - StripPrefix=1
+            - name: CircuitBreaker
+              args:
+                name: sidecarSpeechCircuitBreaker
+                fallbackUri: forward:/fallback
+          metadata:
+            connect-timeout: 2000
+            response-timeout: ${GATEWAY_SIDECAR_RESPONSE_TIMEOUT_MS:315000}
+
         - id: external-api-service
           uri: lb://external-api-service
           predicates:
-            - Path=/api/stt/**,/api/ai/**,/api/external/**,/api/meals,/api/meals/**
+            - Path=/api/external/**,/api/meals,/api/meals/**
           filters:
             - StripPrefix=1
             - name: CircuitBreaker
@@ -129,7 +168,7 @@ spring:
         - id: alert-stream
           uri: lb://alert-service
           predicates:
-            - Path=/api/aquarkData/stream/**,/api/aquarkData/stream,/api/alertCheckLimit/stream/**,/api/alertCheckLimit/stream
+            - Path=/api/aquarkData/stream/**,/api/aquarkData/stream,/api/alertCheckLimit/stream/**,/api/alertCheckLimit/stream,/api/incidents/stream/**,/api/incidents/stream
           filters:
             - StripPrefix=1
             - AddResponseHeader=X-Accel-Buffering, no
@@ -140,7 +179,7 @@ spring:
         - id: alert-service
           uri: lb://alert-service
           predicates:
-            - Path=/api/alertCheckLimit/**,/api/aquarkData/**
+            - Path=/api/alertCheckLimit/**,/api/aquarkData/**,/api/incidents/**
           filters:
             - StripPrefix=1
             - name: CircuitBreaker
@@ -196,6 +235,17 @@ spring:
 
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Origin
+
+gateway:
+  circuit-breaker:
+    default-timeout: ${GATEWAY_DEFAULT_TIMEOUT:10s}
+    default-slow-call-duration: ${GATEWAY_DEFAULT_SLOW_CALL_DURATION:5s}
+    cloud-ai-timeout: ${GATEWAY_CLOUD_AI_TIMEOUT:180s}
+    cloud-ai-slow-call-duration: ${GATEWAY_CLOUD_AI_SLOW_CALL_DURATION:150s}
+    sidecar-chat-timeout: ${GATEWAY_SIDECAR_CHAT_TIMEOUT:70s}
+    sidecar-chat-slow-call-duration: ${GATEWAY_SIDECAR_CHAT_SLOW_CALL_DURATION:60s}
+    sidecar-timeout: ${GATEWAY_SIDECAR_TIMEOUT:310s}
+    sidecar-slow-call-duration: ${GATEWAY_SIDECAR_SLOW_CALL_DURATION:300s}
 
 springdoc:
   swagger-ui:

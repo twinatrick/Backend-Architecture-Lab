@@ -1,6 +1,8 @@
 package com.example.BackendArchitectureLab.DataAccess;
 
 import com.example.BackendArchitectureLab.Entity.DiscordGfMessage;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 import java.util.UUID;
@@ -16,6 +18,8 @@ public interface IDiscordGfMessageDataAccess {
     List<DiscordGfMessage> findRecentMessages(UUID sessionId, int limit);
 
     List<DiscordGfMessage> findMessagesBySessionId(UUID sessionId);
+
+    Page<DiscordGfMessage> findMessagesPageBySessionId(UUID sessionId, Pageable pageable);
 
     long countBySessionId(UUID sessionId);
 

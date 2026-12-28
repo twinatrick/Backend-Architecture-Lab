@@ -5,6 +5,7 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiField;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -22,5 +23,6 @@ public class ProjectSkillRebindRequest {
 
     @ApiField(description = "技能等級綁定清單", required = true)
     @NotEmpty(message = "bindings must not be empty")
+    @Size(max = 100, message = "單次重新綁定技能數量不得超過 100 筆")
     private @Valid List<@Valid SkillLevelBindingItem> bindings;
 }

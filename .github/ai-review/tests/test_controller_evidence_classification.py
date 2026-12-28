@@ -37,7 +37,7 @@ def test_non_aggregate_classifications_require_structured_evidence() -> None:
         assert is_valid_non_aggregate_classification(entry), f"{name} 結構化分類證據不完整"
     assert "DiaryController" not in NON_AGGREGATE_CONTROLLER_CLASSIFICATIONS
     assert "UsageController" not in NON_AGGREGATE_CONTROLLER_CLASSIFICATIONS
-    assert {"DiaryController", "UsageController"}.issubset(PENDING_DUAL_RAIL_MIGRATION)
+    assert len(PENDING_DUAL_RAIL_MIGRATION) == 0
 
 
 def test_command_only_controllers_pass_dual_rail_and_prove_compliance() -> None:
@@ -120,3 +120,53 @@ def test_unclassified_aggregate_controller_missing_rail_is_blocked() -> None:
     findings = check_missing_dual_rail_endpoints(order_path, order_code)
     assert len(findings) == 1
     assert "GET /stream" in findings[0]["problem"]
+
+
+def test_internal_post_command_with_input_passes_while_unbounded_get_is_blocked() -> None:
+    ai_inner_path = (
+        "backend-external-api-service/src/main/java/"
+        "com/example/BackendArchitectureLab/Controller/AiInternalController.java"
+    )
+    ai_inner_code = """
+    package com.example.BackendArchitectureLab.Controller;
+    import java.util.List;
+    import org.springframework.web.bind.annotation.PostMapping;
+    import org.springframework.web.bind.annotation.RequestMapping;
+    import org.springframework.web.bind.annotation.RequestParam;
+    import org.springframework.web.bind.annotation.RestController;
+    @RestController
+    @RequestMapping("/ai/inner")
+    public class AiInternalController {
+        @PostMapping("/analyze-jobs")
+        public List<AiJobPostingVo> analyzeJobPostings(
+                @RequestParam("companyName") String companyName,
+                @RequestParam("htmlContent") String htmlContent) {
+            return List.of();
+        }
+    }
+    """
+    assert (
+        check_forbidden_getall_endpoints(ai_inner_path, ai_inner_code, ai_inner_code.splitlines())
+        == []
+    )
+
+    bad_inner_code = """
+    package com.example.BackendArchitectureLab.Controller;
+    import java.util.List;
+    import org.springframework.web.bind.annotation.GetMapping;
+    import org.springframework.web.bind.annotation.RequestMapping;
+    import org.springframework.web.bind.annotation.RestController;
+    @RestController
+    @RequestMapping("/incidents/inner")
+    public class OperationalIncidentInternalController {
+        @GetMapping("/all")
+        public List<OperationalIncidentVo> listAll() {
+            return List.of();
+        }
+    }
+    """
+    bad_findings = check_forbidden_getall_endpoints(
+        ai_inner_path, bad_inner_code, bad_inner_code.splitlines()
+    )
+    assert len(bad_findings) == 1
+    assert bad_findings[0]["rule"] == RULE_FORBIDDEN_GETALL_ENDPOINT

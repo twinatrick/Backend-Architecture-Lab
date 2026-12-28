@@ -2,7 +2,7 @@ import re
 from typing import Any
 
 from check_rules import (
-    ALLOWED_STUBS,
+    ALLOWED_STUB_PATHS,
     COLLECTION_EXEMPT_ROLES,
     NON_AGGREGATE_CONTROLLER_CLASSIFICATIONS,
     PENDING_DUAL_RAIL_MIGRATION,
@@ -54,9 +54,8 @@ def check_unimplemented_stubs(
     """檢測程式碼中是否殘留未實作例外或未實作之 TODO 標記。"""
     if is_test:
         return []
-    filename = path.replace("\\", "/").rsplit("/", 1)[-1]
     normalized_path = path.replace("\\", "/").lstrip("./")
-    if filename in ALLOWED_STUBS or normalized_path in ALLOWED_STUBS:
+    if normalized_path in ALLOWED_STUB_PATHS:
         return []
 
     findings: list[dict[str, Any]] = []
@@ -149,7 +148,7 @@ def check_forbidden_getall_endpoints(
         if (
             "@PostMapping" in annotations_text
             and "/inner" in base_path
-            and re.search(r"@(?:RequestBody|ApiBody)\b[\s\S]*?\b(?:List|Set)\s*<", params_text)
+            and re.search(r"@(?:RequestBody|ApiBody|RequestParam)\b", params_text)
         ):
             continue
 

@@ -11,12 +11,15 @@ import com.example.BackendArchitectureLab.Entity.ProjectSkill;
 import com.example.BackendArchitectureLab.Entity.Skill;
 import com.example.BackendArchitectureLab.Entity.SkillLevel;
 import com.example.BackendArchitectureLab.Entity.UserProject;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.IProjectSkillService;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.ProjectSkillVo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,7 +56,7 @@ public class ProjectSkillService implements IProjectSkillService {
                     }
 
                     if (!projectDataAccess.existsById(projectId)) {
-                        throw new IllegalArgumentException("Project not found");
+                        throw new ResourceNotFoundException("Project not found");
                     }
 
                     List<ProjectSkill> projectSkills = projectSkillDataAccess.findByProjectId(projectId);
@@ -86,7 +89,7 @@ public class ProjectSkillService implements IProjectSkillService {
 
         // 驗證是否為可見專案
         if (!userProjectDataAccess.existsByUserIdAndProjectId(userId, projectId)) {
-            throw new IllegalArgumentException("You do not have access to this project");
+            throw new AccessDeniedException("You do not have access to this project");
         }
 
         return getProjectSkills(projectId);
@@ -101,11 +104,11 @@ public class ProjectSkillService implements IProjectSkillService {
         ensureSkillVisibleToCurrentUser(skillId, userId);
 
         if (projectSkillDataAccess.existsByProjectIdAndSkillId(projectId, skillId)) {
-            throw new IllegalArgumentException("Skill already bind to project");
+            throw new ResourceConflictException("Skill already bind to project");
         }
 
         Project project = projectDataAccess.findById(projectId)
-                .orElseThrow(() -> new IllegalArgumentException("Project not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
         SkillLevel skillLevel = resolveAndValidateSkillLevel(skillId, skillLevelId);
 
         ProjectSkill projectSkill = new ProjectSkill();
@@ -124,7 +127,7 @@ public class ProjectSkillService implements IProjectSkillService {
         ensureSkillVisibleToCurrentUser(skillId, userId);
 
         ProjectSkill projectSkill = projectSkillDataAccess.findByProjectIdAndSkillId(projectId, skillId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill binding not found for project"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill binding not found for project"));
         SkillLevel skillLevel = resolveAndValidateSkillLevel(skillId, skillLevelId);
 
         projectSkill.setSkillLevel(skillLevel);
@@ -142,7 +145,7 @@ public class ProjectSkillService implements IProjectSkillService {
         ensureCanManageProjectBinding(projectId, userId);
 
         if (!projectSkillDataAccess.existsByProjectIdAndSkillId(projectId, skillId)) {
-            throw new IllegalArgumentException("Skill binding not found for project");
+            throw new ResourceNotFoundException("Skill binding not found for project");
         }
 
         projectSkillDataAccess.deleteByProjectIdAndSkillId(projectId, skillId);
@@ -161,7 +164,7 @@ public class ProjectSkillService implements IProjectSkillService {
         }
 
         Project project = projectDataAccess.findById(projectId)
-                .orElseThrow(() -> new IllegalArgumentException("Project not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
 
         Map<UUID, UUID> targetMap = normalizeSkillLevelMapping(skillLevelMapping);
         validateProjectSkillLevelMapping(targetMap);
@@ -185,7 +188,7 @@ public class ProjectSkillService implements IProjectSkillService {
                 projectSkill.setProject(project);
                 projectSkill.setSkill(skillDataAccess.findById(skillId).orElseThrow());
                 projectSkill.setSkillLevel(skillLevelDataAccess.findById(levelId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill level not found")));
+                        .orElseThrow(() -> new ResourceNotFoundException("Skill level not found")));
                 projectSkillDataAccess.save(projectSkill);
                 continue;
             }
@@ -193,7 +196,7 @@ public class ProjectSkillService implements IProjectSkillService {
             UUID currentLevelId = existing.getSkillLevel() == null ? null : existing.getSkillLevel().getId();
             if (!Objects.equals(currentLevelId, levelId)) {
                 existing.setSkillLevel(skillLevelDataAccess.findById(levelId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill level not found")));
+                        .orElseThrow(() -> new ResourceNotFoundException("Skill level not found")));
                 projectSkillDataAccess.save(existing);
             }
         }
@@ -235,7 +238,7 @@ public class ProjectSkillService implements IProjectSkillService {
 
     private void ensureCanManageProjectBinding(UUID projectId, UUID currentUserId) {
         if (!userProjectDataAccess.existsByUserIdAndProjectId(currentUserId, projectId)) {
-            throw new IllegalArgumentException("You are not allowed to manage bindings for this project");
+            throw new AccessDeniedException("You are not allowed to manage bindings for this project");
         }
     }
 
@@ -255,13 +258,13 @@ public class ProjectSkillService implements IProjectSkillService {
         }
 
         if (!visibleSkillIds.contains(skillId)) {
-            throw new IllegalArgumentException("Skill is not visible to current user");
+            throw new AccessDeniedException("Skill is not visible to current user");
         }
     }
 
     private SkillLevel resolveAndValidateSkillLevel(UUID skillId, UUID skillLevelId) {
         SkillLevel skillLevel = skillLevelDataAccess.findById(skillLevelId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
         if (!skillLevel.getSkill().getId().equals(skillId)) {
             throw new IllegalArgumentException("Skill level does not belong to skill");
         }
@@ -288,7 +291,7 @@ public class ProjectSkillService implements IProjectSkillService {
             UUID skillId = entry.getKey();
             UUID levelId = entry.getValue();
             SkillLevel level = skillLevelDataAccess.findById(levelId)
-                    .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
             if (!level.getSkill().getId().equals(skillId)) {
                 throw new IllegalArgumentException("Skill level does not belong to skill");
             }

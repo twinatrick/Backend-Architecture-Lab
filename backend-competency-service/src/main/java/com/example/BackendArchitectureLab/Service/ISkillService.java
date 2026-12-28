@@ -1,7 +1,11 @@
 package com.example.BackendArchitectureLab.Service;
 
 import com.example.BackendArchitectureLab.Vo.CurrentUserSkillVo;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillLevelRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillRequest;
 import com.example.BackendArchitectureLab.Dto.Request.PersonalSkillRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillLevelRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillRequest;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Dto.Query.SkillLevelSearchQuery;
 import com.example.BackendArchitectureLab.Dto.Query.SkillSearchQuery;
@@ -16,15 +20,13 @@ import java.util.Map;
 import java.util.UUID;
 
 public interface ISkillService {
-    SkillVo addSkill(SkillVo skillVo);
+    SkillVo addSkill(CreateSkillRequest request);
 
-    void updateSkill(SkillVo skillVo);
+    void updateSkill(UUID id, UpdateSkillRequest request);
 
-    List<SkillVo> getSkill();
+    SkillLevelVo addSkillLevel(CreateSkillLevelRequest request);
 
-    SkillLevelVo addSkillLevel(SkillLevelVo skillLevelVo);
-
-    void updateSkillLevel(SkillLevelVo skillLevelVo);
+    void updateSkillLevel(UUID id, UpdateSkillLevelRequest request);
 
     List<SkillLevelVo> getSkillLevels(String skillId);
 
@@ -37,7 +39,7 @@ public interface ISkillService {
 
     void rebindUserSkills(UUID userId, Map<UUID, UUID> skillLevelMapping);
 
-    void deleteSkill(SkillVo skillVo);
+    void deleteSkill(UUID skillId);
     
     /**
      * 搜尋所有技能（支援分頁與條件查詢）

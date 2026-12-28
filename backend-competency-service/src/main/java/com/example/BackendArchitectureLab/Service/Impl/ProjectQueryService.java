@@ -4,6 +4,7 @@ import com.example.BackendArchitectureLab.DataAccess.IProjectDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserProjectDataAccess;
 import com.example.BackendArchitectureLab.Entity.Project;
 import com.example.BackendArchitectureLab.Entity.UserProject;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.ProjectMapper;
 import com.example.BackendArchitectureLab.Service.IProjectQueryService;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
@@ -182,7 +183,7 @@ public class ProjectQueryService implements IProjectQueryService {
     @Cacheable(value = "projects", key = "#id")
     public ProjectVo getProjectById(UUID id) {
         Project project = projectDataAccess.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Project not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
         return projectMapper.toVo(project);
     }
 

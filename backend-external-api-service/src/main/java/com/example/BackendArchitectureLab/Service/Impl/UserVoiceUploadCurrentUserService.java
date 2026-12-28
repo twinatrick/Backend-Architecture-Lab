@@ -1,6 +1,9 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Dto.Query.VoiceUploadSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateVoiceUploadRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateVoiceTranslationRequest;
+import org.springframework.security.access.AccessDeniedException;
 import com.example.BackendArchitectureLab.Service.IUserVoiceUploadCurrentUserService;
 import com.example.BackendArchitectureLab.Service.IUserVoiceUploadService;
 import com.example.BackendArchitectureLab.Util.SecurityUtil;
@@ -21,9 +24,11 @@ public class UserVoiceUploadCurrentUserService implements IUserVoiceUploadCurren
     private final IUserVoiceUploadService voiceUploadService;
 
     @Override
-    public UserVoiceUploadVo createCurrentUserUpload(UserVoiceUploadVo vo) {
+    public UserVoiceUploadVo createCurrentUserUpload(CreateVoiceUploadRequest request) {
         String currentUserId = securityUtil.requireCurrentUserId().toString();
-        vo.setUserId(currentUserId);
+        UserVoiceUploadVo vo = UserVoiceUploadVo.builder()
+                .userId(currentUserId).audioUrl(request.audioUrl()).fileName(request.fileName())
+                .fileSize(request.fileSize()).duration(request.duration()).status(request.status()).build();
         return voiceUploadService.saveUpload(vo);
     }
 
@@ -42,11 +47,13 @@ public class UserVoiceUploadCurrentUserService implements IUserVoiceUploadCurren
     }
 
     @Override
-    public VoiceTranslationVo createCurrentUserTranslation(UUID uploadId, VoiceTranslationVo vo) {
+    public VoiceTranslationVo createCurrentUserTranslation(UUID uploadId, CreateVoiceTranslationRequest request) {
         UserVoiceUploadVo upload = voiceUploadService.getUploadById(uploadId);
         String currentUserId = securityUtil.requireCurrentUserId().toString();
         verifyOwnership(currentUserId, upload);
-        vo.setVoiceUploadId(uploadId);
+        VoiceTranslationVo vo = VoiceTranslationVo.builder().voiceUploadId(uploadId)
+                .targetLanguage(request.targetLanguage()).translatedText(request.translatedText())
+                .status(request.status()).translationEngine(request.translationEngine()).build();
         return voiceUploadService.saveTranslation(vo);
     }
 
@@ -60,7 +67,7 @@ public class UserVoiceUploadCurrentUserService implements IUserVoiceUploadCurren
 
     private void verifyOwnership(String currentUserId, UserVoiceUploadVo upload) {
         if (!currentUserId.equals(upload.getUserId())) {
-            throw new IllegalStateException("Access denied - you do not own this voice upload");
+            throw new AccessDeniedException("無權存取此語音上傳記錄");
         }
     }
 }

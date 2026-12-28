@@ -1,5 +1,8 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.CreateFunctionRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateRoleRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserRequest;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import com.example.BackendArchitectureLab.Vo.RoleVo;
 import com.example.BackendArchitectureLab.Vo.UserVo;
@@ -91,9 +94,12 @@ class InitAndCheckServiceTest {
         when(roleService.getRoleByName("user")).thenReturn(userRole);
         when(userService.getUserByEmail("admin")).thenReturn(List.of(adminUser));
         when(functionQueryService.getFunctionByPath(anyString(), anyString(), anyString())).thenReturn(null);
-        when(functionCommandService.addFunction(any(FunctionVo.class))).thenAnswer(invocation -> {
-            FunctionVo f = invocation.getArgument(0);
+        when(functionCommandService.addFunction(any(CreateFunctionRequest.class))).thenAnswer(invocation -> {
+            CreateFunctionRequest req = invocation.getArgument(0);
+            FunctionVo f = new FunctionVo();
             f.setId(UUID.randomUUID().toString());
+            f.setName(req.getName());
+            f.setParent(req.getParent());
             return f;
         });
         when(functionQueryService.getFunction()).thenReturn(List.of(rootFunction, childFunction, leafFunction));
@@ -158,7 +164,7 @@ class InitAndCheckServiceTest {
 
         initAndCheckService.checkRole();
 
-        verify(roleService, times(2)).addRole(any(RoleVo.class));
+        verify(roleService, times(2)).addRole(any(CreateRoleRequest.class));
         verify(roleService).roleBindUser(adminRole.getId().toString(), List.of(adminUser.getId()));
     }
 
@@ -173,7 +179,7 @@ class InitAndCheckServiceTest {
 
         initAndCheckService.checkRole();
 
-        verify(userService, times(1)).createUser(any(UserVo.class));
+        verify(userService, times(1)).createUser(any(CreateUserRequest.class));
         verify(roleService).roleBindUser(adminRole.getId().toString(), List.of(adminUser.getId()));
     }
 
@@ -243,9 +249,12 @@ class InitAndCheckServiceTest {
     @DisplayName("Should insert missing functions and bind leaves to admin role")
     void testCheckFunctionBindDefaultRole_InsertAndBind() {
         when(functionQueryService.getFunctionByPath(anyString(), anyString(), anyString())).thenReturn(null);
-        when(functionCommandService.addFunction(any(FunctionVo.class))).thenAnswer(invocation -> {
-            FunctionVo f = invocation.getArgument(0);
+        when(functionCommandService.addFunction(any(CreateFunctionRequest.class))).thenAnswer(invocation -> {
+            CreateFunctionRequest req = invocation.getArgument(0);
+            FunctionVo f = new FunctionVo();
             f.setId(UUID.randomUUID().toString());
+            f.setName(req.getName());
+            f.setParent(req.getParent());
             return f;
         });
         List<FunctionVo> functionList = new ArrayList<>();
@@ -270,7 +279,7 @@ class InitAndCheckServiceTest {
 
         initAndCheckService.checkFunctionBindDefaultRole();
 
-        verify(functionCommandService, atLeastOnce()).addFunction(any(FunctionVo.class));
+        verify(functionCommandService, atLeastOnce()).addFunction(any(CreateFunctionRequest.class));
         verify(roleService).roleBindFunction(eq(adminRole.getId().toString()), anyList());
     }
 
@@ -278,9 +287,12 @@ class InitAndCheckServiceTest {
     @DisplayName("Should skip binding when admin role is null")
     void testCheckFunctionBindDefaultRole_NullAdminRole() {
         when(functionQueryService.getFunctionByPath(anyString(), anyString(), anyString())).thenReturn(null);
-        when(functionCommandService.addFunction(any(FunctionVo.class))).thenAnswer(invocation -> {
-            FunctionVo f = invocation.getArgument(0);
+        when(functionCommandService.addFunction(any(CreateFunctionRequest.class))).thenAnswer(invocation -> {
+            CreateFunctionRequest req = invocation.getArgument(0);
+            FunctionVo f = new FunctionVo();
             f.setId(UUID.randomUUID().toString());
+            f.setName(req.getName());
+            f.setParent(req.getParent());
             return f;
         });
         when(functionQueryService.getFunction()).thenReturn(List.of());
@@ -295,9 +307,12 @@ class InitAndCheckServiceTest {
     @DisplayName("Should not re-insert functions that already exist")
     void testCheckFunctionBindDefaultRole_AllExist() {
         when(functionQueryService.getFunctionByPath(anyString(), anyString(), anyString())).thenReturn(null);
-        when(functionCommandService.addFunction(any(FunctionVo.class))).thenAnswer(invocation -> {
-            FunctionVo f = invocation.getArgument(0);
+        when(functionCommandService.addFunction(any(CreateFunctionRequest.class))).thenAnswer(invocation -> {
+            CreateFunctionRequest req = invocation.getArgument(0);
+            FunctionVo f = new FunctionVo();
             f.setId(UUID.randomUUID().toString());
+            f.setName(req.getName());
+            f.setParent(req.getParent());
             return f;
         });
         List<FunctionVo> functionList = new ArrayList<>();
@@ -343,26 +358,35 @@ class InitAndCheckServiceTest {
         when(functionQueryService.getFunctionByNameAndParent("System", "")).thenReturn(null);
         when(functionQueryService.getFunctionByNameAndParent("User", "new-id")).thenReturn(null);
         when(functionQueryService.getFunctionByNameAndParent("View", "child-id")).thenReturn(null);
-        when(functionCommandService.addFunction(any(FunctionVo.class)))
+        when(functionCommandService.addFunction(any(CreateFunctionRequest.class)))
                 .thenAnswer(invocation -> {
-                    FunctionVo f = invocation.getArgument(0);
+                    CreateFunctionRequest req = invocation.getArgument(0);
+                    FunctionVo f = new FunctionVo();
                     f.setId("new-id");
+                    f.setName(req.getName());
+                    f.setParent(req.getParent());
                     return f;
                 })
                 .thenAnswer(invocation -> {
-                    FunctionVo f = invocation.getArgument(0);
+                    CreateFunctionRequest req = invocation.getArgument(0);
+                    FunctionVo f = new FunctionVo();
                     f.setId("child-id");
+                    f.setName(req.getName());
+                    f.setParent(req.getParent());
                     return f;
                 })
                 .thenAnswer(invocation -> {
-                    FunctionVo f = invocation.getArgument(0);
+                    CreateFunctionRequest req = invocation.getArgument(0);
+                    FunctionVo f = new FunctionVo();
                     f.setId("leaf-id");
+                    f.setName(req.getName());
+                    f.setParent(req.getParent());
                     return f;
                 });
 
         initAndCheckService.insertFunctionByList(functionList, "");
 
-        verify(functionCommandService, times(3)).addFunction(any(FunctionVo.class));
+        verify(functionCommandService, times(3)).addFunction(any(CreateFunctionRequest.class));
     }
 
     @Test
@@ -381,7 +405,7 @@ class InitAndCheckServiceTest {
 
         initAndCheckService.insertFunctionByList(functionList, "");
 
-        verify(functionCommandService, times(1)).addFunction(any(FunctionVo.class));
+        verify(functionCommandService, times(1)).addFunction(any(CreateFunctionRequest.class));
         verify(functionQueryService).getFunctionByNameAndParent("User", rootFunction.getId());
         verify(functionQueryService).getFunctionByNameAndParent("View", childFunction.getId());
     }

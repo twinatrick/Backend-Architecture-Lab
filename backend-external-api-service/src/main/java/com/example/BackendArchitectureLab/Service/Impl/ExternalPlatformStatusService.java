@@ -86,13 +86,13 @@ public class ExternalPlatformStatusService implements IExternalPlatformStatusSer
 
         long sessionCount = 0;
         try {
-            sessionCount = discordGfSessionDataAccess.findAll().size();
+            sessionCount = discordGfSessionDataAccess.count();
         } catch (Exception ignored) {
         }
 
         long subscriptionCount = 0;
         try {
-            subscriptionCount = discordSubscriptionDataAccess.findAll().size();
+            subscriptionCount = discordSubscriptionDataAccess.count();
         } catch (Exception ignored) {
         }
 
@@ -114,7 +114,7 @@ public class ExternalPlatformStatusService implements IExternalPlatformStatusSer
 
         long sessionCount = 0;
         try {
-            sessionCount = lineGfSessionDataAccess.findAll().size();
+            sessionCount = lineGfSessionDataAccess.count();
         } catch (Exception ignored) {
         }
 

@@ -66,6 +66,11 @@ public class DiscordSubscriptionDataAccessImpl implements IDiscordSubscriptionDa
     }
 
     @Override
+    public long count() {
+        return discordSubscriptionRepository.count();
+    }
+
+    @Override
     public Optional<DiscordSubscription> findById(UUID id) {
         return discordSubscriptionRepository.findById(id);
     }
