@@ -53,9 +53,8 @@ public class UserController {
     @PostMapping
     @RequirePermission("Create")
     @ApiOperationBadRequest(summary = "新增使用者", description = "建立新的使用者帳號。")
-    public boolean createUser(@ApiBody(description = "新增使用者請求資料") CreateUserRequest request) {
-        userService.createUser(request);
-        return true;
+    public ResponseType<UserVo> createUser(@ApiBody(description = "新增使用者請求資料") CreateUserRequest request) {
+        return ResponseType.Success(userService.createUser(request), "新增使用者成功");
     }
 
     @GetMapping("/infoVo")

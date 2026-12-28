@@ -68,6 +68,9 @@ class UserJobLinkInputContractTest {
             }
             mvc.perform(put("/user-job-link/{id}", LINK_ID).contentType(MediaType.APPLICATION_JSON).content("null"))
                     .andExpect(status().isBadRequest());
+            mvc.perform(get("/user-job-link/not-a-uuid")).andExpect(status().isBadRequest());
+            mvc.perform(get("/user-job-link/user/not-a-uuid")).andExpect(status().isBadRequest());
+            mvc.perform(get("/user-job-link/job-posting/not-a-uuid")).andExpect(status().isBadRequest());
             verifyNoInteractions(service);
         }
     }

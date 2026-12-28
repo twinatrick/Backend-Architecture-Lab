@@ -50,7 +50,7 @@ public class FunctionCommandService implements IFunctionCommandService {
         if (request == null || request.getName() == null || request.getName().isBlank()) {
             throw new IllegalArgumentException("Name must not be null");
         }
-        String normalizedParent = request.getParent() != null ? request.getParent() : "";
+        String normalizedParent = normalizeAndValidateParent(request.getParent());
         if (!functionDataAccess.findFunctionByNameAndParent(request.getName(), normalizedParent).isEmpty()) {
             throw ResourceConflictException.duplicateName("Name already exists");
         }
@@ -87,7 +87,7 @@ public class FunctionCommandService implements IFunctionCommandService {
         );
         String oldName = existing.getName();
         String oldParent = existing.getParent() != null ? existing.getParent() : "";
-        String normalizedParent = request.getParent() != null ? request.getParent() : "";
+        String normalizedParent = normalizeAndValidateParent(request.getParent());
         boolean duplicateSibling = functionDataAccess.findFunctionByNameAndParent(request.getName(), normalizedParent)
                 .stream()
                 .anyMatch(sibling -> sibling.getId() != null && !sibling.getId().equals(id));
@@ -198,7 +198,7 @@ public class FunctionCommandService implements IFunctionCommandService {
                 target.setId(item.getId());
             }
             target.setName(item.getName());
-            target.setParent(item.getParent() != null ? item.getParent() : "");
+            target.setParent(normalizeAndValidateParent(item.getParent()));
             target.setSort(item.getSort());
             target.setType(item.getType());
             entitiesToSave.add(target);
@@ -207,6 +207,17 @@ public class FunctionCommandService implements IFunctionCommandService {
         if (!entitiesToSave.isEmpty()) {
             functionDataAccess.saveAll(entitiesToSave);
             evictLocalPermissionCache();
+        }
+    }
+
+    private String normalizeAndValidateParent(String rawParent) {
+        if (rawParent == null || rawParent.isEmpty()) {
+            return "";
+        }
+        try {
+            return UUID.fromString(rawParent).toString();
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("父層功能識別碼必須為空字串或合法 UUID 格式", ex);
         }
     }
 

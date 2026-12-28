@@ -206,7 +206,7 @@ public class OperationalIncidentService implements IOperationalIncidentService {
                 chunkSize,
                 (pageIndex, effectiveChunk) -> transactionExecutor.executeReadOnly(() ->
                         dataAccess.findIncidentsPage(
-                                PageRequest.of(pageIndex, effectiveChunk, Sort.by(Sort.Direction.DESC, "lastOccurredAt"))
+                                PageRequest.of(pageIndex, effectiveChunk, Sort.by(Sort.Direction.ASC, "id"))
                         ).map(this::toVo)
                 )
         );
@@ -707,8 +707,8 @@ public class OperationalIncidentService implements IOperationalIncidentService {
     }
 
     private String formatConciseDiscordSummary(OperationalIncident incident, String triggerType) {
-        String baseUrl = StringUtils.hasText(properties.getConsoleBaseUrl())
-                ? properties.getConsoleBaseUrl().trim().replaceAll("/+$", "")
+        String baseUrl = StringUtils.hasText(properties.getManagementBaseUrl())
+                ? properties.getManagementBaseUrl().trim().replaceAll("/+$", "")
                 : "http://localhost:8000/api/incidents";
         String ackLabel = incident.isAcknowledged() ? "ACK" : "UNACK";
         String link = baseUrl + "/" + incident.getId();

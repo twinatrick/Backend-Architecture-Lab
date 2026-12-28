@@ -14,7 +14,7 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "operational.incident")
 public class OperationalIncidentProperties {
 
-    private String consoleBaseUrl = "http://localhost:8000/api/incidents";
+    private String managementBaseUrl = "http://localhost:8000/api/incidents";
     private String discordWebhookUrl = "";
     private int discordConnectTimeoutMs = 5000;
     private int discordRequestTimeoutMs = 10000;

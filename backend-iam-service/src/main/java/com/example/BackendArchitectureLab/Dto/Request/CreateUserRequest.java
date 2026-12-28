@@ -4,6 +4,7 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiDto;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiField;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -34,6 +35,7 @@ public class CreateUserRequest {
     @ApiField(description = "是否停用帳號（省略預設為 false）", example = "false")
     private Boolean disabled;
 
+    @Size(max = 100, message = "單次指派角色數量不得超過 100 筆")
     @ApiField(description = "初始指派之角色 UUID 清單（選填）", example = "[\"4e28569a-055e-459e-acd7-d76f014fd801\"]")
     private List<@NotNull(message = "角色 UUID 不得為空值") UUID> roles;
 }

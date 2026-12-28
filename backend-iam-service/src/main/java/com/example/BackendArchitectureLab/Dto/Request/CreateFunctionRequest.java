@@ -3,6 +3,7 @@ package com.example.BackendArchitectureLab.Dto.Request;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiDto;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiField;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -17,7 +18,14 @@ public class CreateFunctionRequest {
     @ApiField(description = "功能名稱", example = "User", required = true)
     private String name;
 
-    @ApiField(description = "父層功能 UUID（頂層節點為空字串或省略）", example = "")
+    @Pattern(
+            regexp = "^(?:|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+            message = "父層功能識別碼必須為空字串或合法 UUID 格式"
+    )
+    @ApiField(
+            description = "父層功能 UUID（頂層根節點請省略或傳入空字串）",
+            example = "00000000-0000-0000-0000-000000000001"
+    )
     private String parent;
 
     @ApiField(description = "排序代碼", example = "1")

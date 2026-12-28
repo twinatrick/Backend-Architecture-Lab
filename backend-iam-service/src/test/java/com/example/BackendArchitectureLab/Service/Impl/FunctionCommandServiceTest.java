@@ -135,21 +135,22 @@ class FunctionCommandServiceTest {
 
     @Test
     void testUpdateFunction_Success_UpdatesManagedEntityAndEvictsOldAndNewCacheKeys() {
+        String newParentUuid = "00000000-0000-0000-0000-000000000002";
         UpdateFunctionRequest updateReq = new UpdateFunctionRequest();
         updateReq.setName("Renamed Function");
-        updateReq.setParent("new-parent");
+        updateReq.setParent(newParentUuid);
         updateReq.setSort("2");
         updateReq.setType(3);
 
         when(functionDataAccess.findById(testId)).thenReturn(Optional.of(testFunction));
-        when(functionDataAccess.findFunctionByNameAndParent("Renamed Function", "new-parent")).thenReturn(List.of());
+        when(functionDataAccess.findFunctionByNameAndParent("Renamed Function", newParentUuid)).thenReturn(List.of());
         when(functionDataAccess.save(any(Function.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         functionCommandService.updateFunction(testId, updateReq);
 
         verify(functionDataAccess).save(testFunction);
         assertEquals("Renamed Function", testFunction.getName());
-        assertEquals("new-parent", testFunction.getParent());
+        assertEquals(newParentUuid, testFunction.getParent());
         verify(cacheExecutor).evict(
                 "functions",
                 testId.toString(),
@@ -158,8 +159,19 @@ class FunctionCommandServiceTest {
                 "byname:Test Function",
                 "bynameparent:Test Function:old-parent",
                 "byname:Renamed Function",
-                "bynameparent:Renamed Function:new-parent"
+                "bynameparent:Renamed Function:" + newParentUuid
         );
+    }
+
+    @Test
+    void testAddFunction_NonUuidNonEmptyParent_ThrowsIllegalArgumentException() {
+        CreateFunctionRequest invalidReq = new CreateFunctionRequest();
+        invalidReq.setName("Child Function");
+        invalidReq.setParent("not-a-uuid");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> functionCommandService.addFunction(invalidReq));
+        verify(functionDataAccess, never()).save(any());
     }
 
     @Test
@@ -258,10 +270,11 @@ class FunctionCommandServiceTest {
 
     @Test
     void testSaveFunctions_Success() {
+        String parentUuid = "00000000-0000-0000-0000-000000000003";
         BatchFunctionUpsertItem item = new BatchFunctionUpsertItem();
         item.setId(testId);
         item.setName("Function 1");
-        item.setParent("parent-1");
+        item.setParent(parentUuid);
         item.setSort("1");
         item.setType(1);
 
@@ -277,7 +290,7 @@ class FunctionCommandServiceTest {
         List<Function> savedFunctions = captor.getValue();
         assertEquals(1, savedFunctions.size());
         assertEquals("Function 1", savedFunctions.get(0).getName());
-        assertEquals("parent-1", savedFunctions.get(0).getParent());
+        assertEquals(parentUuid, savedFunctions.get(0).getParent());
     }
 
     @Test

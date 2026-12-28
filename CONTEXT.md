@@ -496,3 +496,11 @@ _Avoid_: Business message retry, Ephemeral fire-and-forget alert, Guaranteed mob
 訊息消費耗盡重試或反序列化失敗後被隔離保存的原始訊息證據紀錄，與代表跨來源故障聚合處置視角的維運事件分屬不同概念。
 _Avoid_: Operational Incident, Replayable business command, Poison JSON entity.
 
+**Command-Only Controller Classification (純命令入口分類)**:
+針對僅承擔同步動作觸發、推論命令或跨界事件接收、本身不提供持久化資源全域清單的入口所建立的治理分類；每個分類項目必須明確記錄入口職責、所屬領域資源與實際承擔雙軌清單檢索責任的查詢入口，且分類狀態不構成新增無分頁集合查詢的豁免權。
+_Avoid_: Permanent controller exemption, Unjustified dual-rail skip, Hidden unbounded list on command endpoint.
+
+**Module-Aware Static Call Resolution (模組感知靜態呼叫解析)**:
+在多服務單一儲存庫進行固定版本呼叫端查證時，依據獨立服務與共享核心之間的實際編譯可見性邊界，結合無歧義方法重載簽名與可判定引數型別來確認生產呼叫關係的查證準則；凡存在跨邊界遮蔽或重載歧義者維持未決阻擋。
+_Avoid_: Repo-wide flat namespace collision, Arity-only overload guessing, Blind dead-code deletion on unresolved calls.
+

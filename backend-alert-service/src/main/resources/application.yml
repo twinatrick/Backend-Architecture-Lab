@@ -67,7 +67,7 @@ app:
 operational:
   incident:
     discord-webhook-url: ${OPERATIONAL_DISCORD_WEBHOOK_URL:}
-    console-base-url: ${OPERATIONAL_MANAGEMENT_BASE_URL:http://localhost:8000/api/incidents}
+    management-base-url: ${OPERATIONAL_MANAGEMENT_BASE_URL:http://localhost:8000/api/incidents}
     reporter-tokens:
       competency-service: ${OPERATIONAL_REPORTER_TOKEN_COMPETENCY:}
       external-api-service: ${OPERATIONAL_REPORTER_TOKEN_EXTERNAL_API:}

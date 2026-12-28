@@ -65,9 +65,7 @@ def _patch_stt_storage():
             return_value="tmp/input-converted.wav",
         )
     )
-    stack.enter_context(
-        patch("services.stt_service.AudioConverter.get_duration", return_value=1.8)
-    )
+    stack.enter_context(patch("services.stt_service.AudioConverter.get_duration", return_value=1.8))
     stack.enter_context(
         patch(
             "services.stt_engine._prepare_audio",
@@ -250,9 +248,7 @@ def test_diarization_subprocess_timeout_terminates_process_and_cleans_temp():
     output_file.close()
     script_file = tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False)
     script_file.write(
-        "import os, time\n"
-        f"open({pid_file_path!r}, 'w').write(str(os.getpid()))\n"
-        "time.sleep(30)\n"
+        f"import os, time\nopen({pid_file_path!r}, 'w').write(str(os.getpid()))\ntime.sleep(30)\n"
     )
     script_path = script_file.name
     script_file.close()

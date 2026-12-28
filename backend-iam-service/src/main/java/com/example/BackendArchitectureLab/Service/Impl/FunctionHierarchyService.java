@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -51,7 +52,7 @@ public class FunctionHierarchyService implements IFunctionHierarchyService {
             if (item.getName() == null || item.getName().isBlank()) {
                 throw new IllegalArgumentException("Name must not be null");
             }
-            String resolvedParent = item.getParent() != null ? item.getParent() : "";
+            String resolvedParent = normalizeAndValidateParent(item.getParent());
             for (Function parent : candidateParents) {
                 if (Objects.equals(parent.getName(), item.getParentName())
                         && Integer.valueOf(2).equals(parent.getType())
@@ -75,5 +76,16 @@ public class FunctionHierarchyService implements IFunctionHierarchyService {
         log.debug("grandParentIds.size={}", grandParentIds.size());
         log.debug("saveFunctionNewChildTime={}s", (new Date().getTime() - date.getTime()) / 1000);
         return functionDataAccess.findAll(sort).stream().map(functionMapper::toVo).toList();
+    }
+
+    private String normalizeAndValidateParent(String rawParent) {
+        if (rawParent == null || rawParent.isEmpty()) {
+            return "";
+        }
+        try {
+            return UUID.fromString(rawParent).toString();
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("父層功能識別碼必須為空字串或合法 UUID 格式", ex);
+        }
     }
 }

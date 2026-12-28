@@ -30,7 +30,8 @@ public class GatewayErrorHandler implements WebExceptionHandler {
             return Mono.error(ex);
         }
         if (isConnectionRefused(ex)) {
-            log.warn("上游服務無法連接: {}", ex.getMessage());
+            log.warn("上游服務無法連接: {}", ex.getClass().getSimpleName());
+            log.debug("上游服務連線失敗詳情", ex);
             exchange.getResponse().setStatusCode(HttpStatus.BAD_GATEWAY);
             exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
 

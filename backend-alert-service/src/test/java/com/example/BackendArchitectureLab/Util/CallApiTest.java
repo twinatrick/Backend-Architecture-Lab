@@ -25,7 +25,7 @@ class CallApiTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        callApi = new CallApi(2000, 2000);
+        callApi = new CallApi(2000, 2000, "127.0.0.1");
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(Executors.newCachedThreadPool());
         server.start();
@@ -78,7 +78,7 @@ class CallApiTest {
 
     @Test
     void get_whenServerExceedsReadTimeout_shouldFailWithSocketTimeout() {
-        CallApi shortReadTimeoutApi = new CallApi(1000, 120);
+        CallApi shortReadTimeoutApi = new CallApi(1000, 120, "127.0.0.1");
         CountDownLatch releaseLatch = new CountDownLatch(1);
         server.createContext("/api/slow", exchange -> {
             try {
@@ -99,8 +99,17 @@ class CallApiTest {
     }
 
     @Test
-    void constructor_whenNonPositiveTimeout_shouldReject() {
-        assertThrows(IllegalArgumentException.class, () -> new CallApi(0, 1000));
-        assertThrows(IllegalArgumentException.class, () -> new CallApi(1000, -1));
+    void constructor_whenNonPositiveTimeoutOrBlankAllowlist_shouldReject() {
+        assertThrows(IllegalArgumentException.class, () -> new CallApi(0, 1000, "app.aquark.com.tw"));
+        assertThrows(IllegalArgumentException.class, () -> new CallApi(1000, -1, "app.aquark.com.tw"));
+        assertThrows(IllegalArgumentException.class, () -> new CallApi(1000, 1000, "   "));
+    }
+
+    @Test
+    void get_whenDisallowedSchemeOrHost_shouldRejectBeforeOpeningConnection() {
+        assertThrows(IllegalArgumentException.class,
+                () -> callApi.get("file:///etc/passwd"));
+        assertThrows(IllegalArgumentException.class,
+                () -> callApi.get("https://evil.example.com/api/raw"));
     }
 }

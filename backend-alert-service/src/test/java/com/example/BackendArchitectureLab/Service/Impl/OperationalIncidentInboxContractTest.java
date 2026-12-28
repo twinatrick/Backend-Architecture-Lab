@@ -40,6 +40,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
@@ -144,7 +145,7 @@ class OperationalIncidentInboxContractTest {
                 "competency-service", COMPETENCY_TOKEN,
                 "external-api-service", EXTERNAL_TOKEN
         ));
-        properties.setConsoleBaseUrl("https://ops.example.internal/incidents");
+        properties.setManagementBaseUrl("https://ops.example.internal/incidents");
         properties.setUnacknowledgedDigestIntervalMs(Duration.ofMinutes(30).toMillis());
         properties.setAcknowledgedDigestIntervalMs(Duration.ofHours(24).toMillis());
         properties.setCacheStatsWindowMs(Duration.ofMinutes(10).toMillis());
@@ -289,6 +290,18 @@ class OperationalIncidentInboxContractTest {
             assertThat(reopenedRound.getId()).isNotEqualTo(created.getId());
             assertThat(reopenedRound.getRoundNumber()).isEqualTo(2);
             assertThat(reopenedRound.getStatus()).isEqualTo("OPEN");
+
+            // 驗證 GET /incidents/stream 底層以不可變主鍵 id ASC 穩定分批輸出
+            List<UUID> streamedIds = service.streamIncidents(1)
+                    .filter(event -> "chunk".equals(event.event()) && event.data() != null)
+                    .flatMapIterable(event -> event.data())
+                    .map(OperationalIncidentVo::getId)
+                    .collectList()
+                    .block(Duration.ofSeconds(5));
+            assertThat(streamedIds).hasSize(2);
+            List<UUID> expectedIdAsc = new ArrayList<>(streamedIds);
+            expectedIdAsc.sort(UUID::compareTo);
+            assertThat(streamedIds).containsExactlyElementsOf(expectedIdAsc);
         } finally {
             server.stop(0);
         }

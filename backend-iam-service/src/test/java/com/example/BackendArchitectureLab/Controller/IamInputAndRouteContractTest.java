@@ -21,6 +21,7 @@ import com.example.BackendArchitectureLab.Service.IFunctionHierarchyService;
 import com.example.BackendArchitectureLab.Service.IFunctionQueryService;
 import com.example.BackendArchitectureLab.Service.IRoleService;
 import com.example.BackendArchitectureLab.Service.IUserService;
+import com.example.BackendArchitectureLab.Vo.UserVo;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,6 +51,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -57,10 +60,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class IamInputAndRouteContractTest {
@@ -108,12 +113,27 @@ class IamInputAndRouteContractTest {
                 mvc.perform(put("/role/{id}", RESOURCE_ID).contentType(MediaType.APPLICATION_JSON).content(body))
                         .andExpect(status().isBadRequest());
             }
-            for (String body : List.of("null", "{}", "{\"name\":\" \"}")) {
+            for (String body : List.of("null", "{}", "{\"name\":\" \"}", "{\"name\":\"User\",\"parent\":\"not-a-uuid\"}")) {
                 mvc.perform(post("/function").contentType(MediaType.APPLICATION_JSON).content(body))
                         .andExpect(status().isBadRequest());
                 mvc.perform(put("/function/{id}", RESOURCE_ID).contentType(MediaType.APPLICATION_JSON).content(body))
                         .andExpect(status().isBadRequest());
             }
+            String oversizedUuids = IntStream.range(0, 101)
+                    .mapToObj(index -> "\"" + UUID.randomUUID() + "\"")
+                    .collect(Collectors.joining(","));
+            mvc.perform(post("/role/{id}/users", RESOURCE_ID).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"userIds\":[" + oversizedUuids + "]}"))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(post("/function/{id}/roles", RESOURCE_ID).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"roleIds\":[" + oversizedUuids + "]}"))
+                    .andExpect(status().isBadRequest());
+            String oversizedToSave = IntStream.range(0, 501)
+                    .mapToObj(index -> "{\"name\":\"Func-" + index + "\"}")
+                    .collect(Collectors.joining(","));
+            mvc.perform(post("/function/batch").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"toSave\":[" + oversizedToSave + "]}"))
+                    .andExpect(status().isBadRequest());
             for (String body : List.of("null", "{}", "{\"userIds\":[]}", "{\"userIds\":[null]}")) {
                 mvc.perform(post("/role/{id}/users", RESOURCE_ID).contentType(MediaType.APPLICATION_JSON).content(body))
                         .andExpect(status().isBadRequest());
@@ -182,6 +202,25 @@ class IamInputAndRouteContractTest {
                     functionHierarchyService,
                     validator
             );
+
+            UserVo createdUser = new UserVo();
+            createdUser.setId(RESOURCE_ID.toString());
+            createdUser.setEmail("alice@example.com");
+            when(userService.createUser(argThat(req -> "alice@example.com".equals(req.getEmail()))))
+                    .thenReturn(createdUser);
+            mvc.perform(post("/users").contentType(MediaType.APPLICATION_JSON).content(
+                            "{\"email\":\"alice@example.com\",\"password\":\"StrongPass123!\",\"name\":\"Alice\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value("200"))
+                    .andExpect(jsonPath("$.data.id").value(RESOURCE_ID.toString()))
+                    .andExpect(jsonPath("$.message").value("新增使用者成功"));
+
+            mvc.perform(post("/function").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"RootFunc\",\"parent\":\"\"}"))
+                    .andExpect(status().isOk());
+            mvc.perform(put("/function/{id}", RESOURCE_ID).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"ChildFunc\",\"parent\":\"" + TARGET_ID + "\"}"))
+                    .andExpect(status().isOk());
 
             mvc.perform(put("/users/{id}", RESOURCE_ID).contentType(MediaType.APPLICATION_JSON).content(
                             "{\"id\":\"00000000-0000-0000-0000-000000000099\",\"email\":\"forged@example.com\","

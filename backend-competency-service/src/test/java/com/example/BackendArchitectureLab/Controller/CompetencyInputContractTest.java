@@ -47,8 +47,11 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -112,6 +115,14 @@ class CompetencyInputContractTest {
                 mvc.perform(put("/project/{id}", RESOURCE_ID).contentType(MediaType.APPLICATION_JSON).content(body))
                         .andExpect(status().isBadRequest());
             }
+            String oversizedUserIds = IntStream.range(0, 101)
+                    .mapToObj(index -> "\"" + UUID.randomUUID() + "\"")
+                    .collect(Collectors.joining(","));
+            String oversizedPayload = "{\"name\":\"Java\",\"userIds\":[" + oversizedUserIds + "]}";
+            mvc.perform(post("/skill").contentType(MediaType.APPLICATION_JSON).content(oversizedPayload))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(post("/project").contentType(MediaType.APPLICATION_JSON).content(oversizedPayload))
+                    .andExpect(status().isBadRequest());
 
             List<String> invalidCreateLevelPayloads = List.of(
                     "null",

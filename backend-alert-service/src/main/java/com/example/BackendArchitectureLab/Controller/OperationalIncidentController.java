@@ -46,7 +46,7 @@ public class OperationalIncidentController {
     @RequirePermission("View")
     @ApiOperationAuth(summary = "串流查詢維運事件清單", description = "以分塊 SSE 串流讀取維運事件摘要")
     public Flux<ServerSentEvent<List<OperationalIncidentVo>>> streamIncidents(
-            @ApiQuery(description = "每批次筆數", defaultValue = "50", required = false) int chunkSize) {
+            @ApiQuery(description = "每批次筆數", defaultValue = "250", required = false) int chunkSize) {
         return operationalIncidentService.streamIncidents(chunkSize);
     }
 
