@@ -1,5 +1,12 @@
 from typing import Any
 
+from controller_classifications import (
+    COLLECTION_EXEMPT_ROLES as COLLECTION_EXEMPT_ROLES,
+    NON_AGGREGATE_CONTROLLER_CLASSIFICATIONS as NON_AGGREGATE_CONTROLLER_CLASSIFICATIONS,
+    NON_AGGREGATE_CONTROLLER_REASONS as NON_AGGREGATE_CONTROLLER_REASONS,
+    NON_AGGREGATE_CONTROLLERS as NON_AGGREGATE_CONTROLLERS,
+    is_valid_non_aggregate_classification as is_valid_non_aggregate_classification,
+)
 from redaction import STATIC_SECRET_REGEXES
 
 # 規則名稱與真源常數（對齊《開發規範.md》）
@@ -44,34 +51,12 @@ RULE_CIRCULAR_DEPENDENCY = "開發規範 §5.10 有向無環依賴圖（嚴禁�
 RULE_SPRING_CIRCULAR_REF_CONFIG = "開發規範 §1.4/§5.10 嚴禁開啟 allow-circular-references 規範"
 RULE_JPA_CHILD_CASCADE = "開發規範 §5.10.1 JPA 實體單向級聯規範（禁止 @ManyToOne 反向 Cascade REMOVE/ALL）"
 
-PENDING_DUAL_RAIL_MIGRATION = frozenset()
-
-NON_AGGREGATE_CONTROLLERS = frozenset({
-    "AuthController",
-    "GatewayFallbackController",
-    "OpenApiAggregatorController",
-    "CacheStatsController",
-    "LineWebhookController",
-    "UserInternalController",
-    "PermissionInternalController",
-    "AiInternalController",
-    "SttController",
-    "LearnController",
-    "AiStreamController",
-    "VoiceUploadController",
-    "TtsRefAudioController",
-    "UserJobBindingController",
-    "UserBindingController",
-    "ProjectManagementController",
-    "ProjectAdminController",
-    "PersonalSkillController",
-    "PersonalProjectController",
-    "SkillLevelController",
+PENDING_DUAL_RAIL_MIGRATION = frozenset({
     "DiaryController",
     "UsageController",
-    "VoiceDiaryController",
-    "UsageLogController",
 })
+
+SHARED_JAVA_MODULES = ("backend-common",)
 
 ALLOWED_STUBS = frozenset({
     "ExternalSyncServiceImpl.java",
