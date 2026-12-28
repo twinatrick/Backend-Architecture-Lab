@@ -42,6 +42,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -300,7 +301,8 @@ class OperationalIncidentInboxContractTest {
                     .block(Duration.ofSeconds(5));
             assertThat(streamedIds).hasSize(2);
             List<UUID> expectedIdAsc = new ArrayList<>(streamedIds);
-            expectedIdAsc.sort(UUID::compareTo);
+            // SQL/H2 對 UUID 採無號十六進位位元組字典序升冪（Java UUID::compareTo 為有號 64-bit 比較）
+            expectedIdAsc.sort(Comparator.comparing(UUID::toString));
             assertThat(streamedIds).containsExactlyElementsOf(expectedIdAsc);
         } finally {
             server.stop(0);

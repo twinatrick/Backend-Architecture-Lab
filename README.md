@@ -734,7 +734,7 @@ erDiagram
 | `com.example.BackendArchitectureLab.Controller.AquarkDataController` | `POST /search` | `/aquarkData/search` | `/api/aquarkData/search` | **Protected** | `View` 權限（16 欄位業務白名單動態條件分頁搜尋）。 |
 | | `GET /stream` | `/aquarkData/stream` | `/api/aquarkData/stream` | **Protected** | `View` 權限（響應式分塊 SSE 串流）。 |
 | | `GET /columns` | `/aquarkData/columns` | `/api/aquarkData/columns` | **Protected** | `View` 權限（取得水情業務欄位白名單）。 |
-| | `POST /averages` | `/aquarkData/averages` | `/api/aquarkData/averages` | **Protected** | `View` 權限（`AquarkAverageQuery` 時間區間平均值，接 `aquarkDataAvg` 快取與寫入自動失效）。 |
+| | `POST /averages` | `/aquarkData/averages` | `/api/aquarkData/averages` | **Protected** | `View` 權限（`AquarkAverageQuery` 時間區間平均值，接 `aquarkAverages` 快取與寫入自動失效）。 |
 | `com.example.BackendArchitectureLab.Controller.OperationalIncidentController` | `POST /search` | `/incidents/search` | `/api/incidents/search` | **Protected** | `Alert/OperationalIncident/View` 管理權限（維運事件分頁搜尋）。 |
 | | `GET /stream` | `/incidents/stream` | `/api/incidents/stream` | **Protected** | `Alert/OperationalIncident/View` 管理權限（維運事件分塊 SSE 串流）。 |
 | | `GET /{id}` | `/incidents/{id}` | `/api/incidents/{id}` | **Protected** | `Alert/OperationalIncident/View` 管理權限（單筆明細、遮蔽樣本、通知嘗試、DLT 與稽核紀錄）。 |
@@ -934,7 +934,7 @@ graph TD
 | `currentUserSkills` | 10 分鐘 | + 隨機 Jitter | 當前登入使用者技能清單快取。 |
 | `userJobLinks` | 10 分鐘 | + 隨機 Jitter | 使用者收藏職缺清單快取。 |
 | `userRoles` | 10 分鐘 | + 隨機 Jitter | 使用者角色綁定關聯快取。 |
-| `aquarkDataAvg` | 30 分鐘 | + 隨機 Jitter | 水質指標平均值運算快取。 |
+| `aquarkAverages` | 30 分鐘 | + 隨機 Jitter | 水質指標平均值運算快取。 |
 | `userVoiceUploads` | 10 分鐘 | + 隨機 Jitter | 使用者語音上傳任務與狀態快取。 |
 | `voiceTranslations` | 10 分鐘 | + 隨機 Jitter | 語音轉譯多語系結果快取。 |
 

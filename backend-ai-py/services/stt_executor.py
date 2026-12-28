@@ -7,9 +7,18 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from services.stt_exceptions import SttBusyError
+from services.stt_exceptions import SttError
 from services.stt_exceptions import SttTimeoutError
 
 ResultT = TypeVar("ResultT")
+_WORKER_TASK_EXCEPTIONS = (
+    SttError,
+    RuntimeError,
+    ValueError,
+    TypeError,
+    LookupError,
+    OSError,
+)
 
 
 @dataclass
@@ -27,7 +36,7 @@ def _complete_future_success(future: asyncio.Future[ResultT], value: ResultT) ->
         future.set_result(value)
 
 
-def _complete_future_error(future: asyncio.Future[ResultT], exc: BaseException) -> None:
+def _complete_future_error(future: asyncio.Future[ResultT], exc: Exception) -> None:
     if not future.done():
         future.set_exception(exc)
 
@@ -94,7 +103,7 @@ class BoundedSttExecutor:
                     result_future,
                     outcome,
                 )
-            except BaseException as exc:
+            except _WORKER_TASK_EXCEPTIONS as exc:
                 running_loop.call_soon_threadsafe(
                     _complete_future_error,
                     result_future,

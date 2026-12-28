@@ -126,6 +126,36 @@ class BotConfigInputContractTest {
         }
     }
 
+    @Test
+    void oversizedConfigValueAndVoiceUploadFileSizeAreRejectedWithBadRequest() throws Exception {
+        IBotConfigService botService = mock(IBotConfigService.class);
+        IUserVoiceUploadCurrentUserService voiceService = mock(IUserVoiceUploadCurrentUserService.class);
+        try (LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean()) {
+            validator.afterPropertiesSet();
+            MockMvc botMvc = mockMvc(botService, validator);
+            String oversizedValue = "x".repeat(4097);
+            String oversizedConfigJson = "{\"platform\":\"LINE\",\"configKey\":\"key\",\"configValue\":\""
+                    + oversizedValue + "\"}";
+            botMvc.perform(post("/external/config")
+                            .contentType(MediaType.APPLICATION_JSON).content(oversizedConfigJson))
+                    .andExpect(status().isBadRequest());
+            botMvc.perform(put("/external/config/{id}", CONFIG_ID)
+                            .contentType(MediaType.APPLICATION_JSON).content(oversizedConfigJson))
+                    .andExpect(status().isBadRequest());
+            verifyNoInteractions(botService);
+
+            MockMvc voiceMvc = MockMvcBuilders.standaloneSetup(new VoiceUploadController(voiceService))
+                    .setCustomArgumentResolvers(new ApiBodyArgumentResolver(new ObjectMapper(), validator),
+                            new ApiPathArgumentResolver())
+                    .setControllerAdvice(new GlobalExceptionHandler()).build();
+            String oversizedUploadJson = "{\"audioUrl\":\"https://example.com/a.wav\",\"fileSize\":104857601}";
+            voiceMvc.perform(post("/api/voice-uploads")
+                            .contentType(MediaType.APPLICATION_JSON).content(oversizedUploadJson))
+                    .andExpect(status().isBadRequest());
+            verifyNoInteractions(voiceService);
+        }
+    }
+
     private MockMvc mockMvc(IBotConfigService service, LocalValidatorFactoryBean validator) {
         return MockMvcBuilders.standaloneSetup(new ConfigController(service, mock(IExternalPlatformStatusService.class)))
                 .setCustomArgumentResolvers(new ApiBodyArgumentResolver(new ObjectMapper(), validator),

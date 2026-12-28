@@ -48,6 +48,6 @@ public class IncidentReportRequest {
     @ApiField(description = "有限長度診斷樣本（寫入前將自動遮蔽機密並裁剪）", example = "eventType=PROJECT_MEMBER_SKILLS_REBIND retryCount=5")
     private String diagnosticSample;
 
-    @ApiField(description = "來源失敗發生時間", example = "2026-12-21T08:00:00Z")
+    @ApiField(description = "來源失敗發生時間", format = "date-time", example = "2026-12-21T08:00:00Z")
     private Date occurredAt;
 }

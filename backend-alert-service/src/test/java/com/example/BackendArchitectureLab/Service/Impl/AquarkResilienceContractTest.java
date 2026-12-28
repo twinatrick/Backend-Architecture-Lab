@@ -64,7 +64,7 @@ class AquarkResilienceContractTest {
     static class AquarkCacheTestConfig {
         @Bean
         CacheManager cacheManager() {
-            return new ConcurrentMapCacheManager("aquarkData", "aquarkDataAvg");
+            return new ConcurrentMapCacheManager("aquarkData", "aquarkAverages");
         }
 
         @Bean

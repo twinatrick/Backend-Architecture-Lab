@@ -22,7 +22,7 @@ public class AquarkDataCommandService implements IAquarkDataCommandService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "aquarkDataAvg", allEntries = true)
+    @CacheEvict(value = "aquarkAverages", allEntries = true)
     public boolean insertAquarkData(List<AquarkDataRaw> aquarkDataList) {
         // 更新數據庫
         List<AquarkData> entities = aquarkDataList.stream().map(aquarkDataMapper::toEntity).toList();
@@ -34,7 +34,7 @@ public class AquarkDataCommandService implements IAquarkDataCommandService {
     @Transactional
     @Caching(
             put = @CachePut(value = "aquarkData", key = "#aquarkDataRaw.station_id + '_' + #aquarkDataRaw.trans_time", unless = "#result == null"),
-            evict = @CacheEvict(value = "aquarkDataAvg", allEntries = true)
+            evict = @CacheEvict(value = "aquarkAverages", allEntries = true)
     )
     public AquarkDataRaw insertAquarkData(AquarkDataRaw aquarkDataRaw) {
         AquarkData aquarkData = aquarkDataMapper.toEntity(aquarkDataRaw);
@@ -71,7 +71,7 @@ public class AquarkDataCommandService implements IAquarkDataCommandService {
     @Transactional
     @Caching(
             put = @CachePut(value = "aquarkData", key = "#aquarkDataRaw.station_id + '_' + #aquarkDataRaw.trans_time", unless = "#result == null"),
-            evict = @CacheEvict(value = "aquarkDataAvg", allEntries = true)
+            evict = @CacheEvict(value = "aquarkAverages", allEntries = true)
     )
     @Override
     public AquarkDataRaw updateAquarkData(AquarkDataRaw aquarkDataRaw) {

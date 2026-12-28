@@ -149,7 +149,7 @@ public class AquarkDataQueryService implements IAquarkDataQueryService {
 
     @Override
     @Cacheable(
-            value = "aquarkDataAvg",
+            value = "aquarkAverages",
             key = "#start.time + '_' + #end.time",
             condition = "#start != null && #end != null && !#start.after(#end)",
             sync = true
