@@ -3,6 +3,7 @@ from typing import Any
 from check_java import check_java_file
 from check_python import check_python_file
 import check_rules
+from dual_rail_inspector import register_dual_rail_inspectors
 from method_fact_inspector import MethodFactInspector
 from package_version_inspector import PackageVersionInspector
 from python_claim_inspectors import PythonClaimInspector
@@ -137,22 +138,15 @@ class RuleRegistry:
         self._inspectors[check_rules.RULE_PROHIBIT_FQN] = fqn_inspector
 
         layer_insp = LayerDependencyRuleInspector()
-        for rule_key in (
-            "RULE_CONTROLLER_DATA_ISOLATION",
-            "RULE_CONTROLLER_DEPENDENCY",
-            "RULE_ENTITY_USAGE",
-            "RULE_SERVICE_ENTITY_MANAGER",
-        ):
+        for rule_key in ("RULE_CONTROLLER_DATA_ISOLATION", "RULE_CONTROLLER_DEPENDENCY",
+                         "RULE_ENTITY_USAGE", "RULE_SERVICE_ENTITY_MANAGER"):
             rule_val = getattr(check_rules, rule_key)
             self._inspectors[rule_key] = layer_insp
             self._inspectors[rule_val] = layer_insp
-        for alias_key in (
-            "RULE_SERVICE_NO_REPOSITORY",
-            "RULE_CONTROLLER_NO_REPOSITORY",
-            "RULE_SERVICE_DIRECT_REPOSITORY",
-            "RULE_SERVICE_DIRECT_EM",
-        ):
+        for alias_key in ("RULE_SERVICE_NO_REPOSITORY", "RULE_CONTROLLER_NO_REPOSITORY",
+                          "RULE_SERVICE_DIRECT_REPOSITORY", "RULE_SERVICE_DIRECT_EM"):
             self._inspectors[alias_key] = layer_insp
+        register_dual_rail_inspectors(self._inspectors)
 
         aspect_insp = AspectSelfInvocationRuleInspector()
         self._inspectors["RULE_ASPECT_SELF_INVOCATION_AND_LAZY"] = aspect_insp
