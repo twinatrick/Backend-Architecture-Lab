@@ -1,6 +1,6 @@
-from dataclasses import dataclass
 import os
 import threading
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -18,7 +18,16 @@ GROQ_CAPACITY = ModelSpec(
 )
 
 MODEL_SPECS: dict[str, ModelSpec] = {
-    # Google Gemini Flash - Tier 1 (RPM 5, TPM 250K, RPD 20)
+    # Google Gemini Tier 1 - 深度推理旗艦與 Flash 模型 (RPM 5, TPM 250K, RPD 20)
+    "gemini-4-hydrogen": ModelSpec(
+        "gemini-4-hydrogen",
+        max_batch_tokens=36000,
+        max_files=8,
+        max_output_tokens=8192,
+    ),
+    "gemini-helium": ModelSpec(
+        "gemini-helium", max_batch_tokens=36000, max_files=8, max_output_tokens=8192
+    ),
     "gemini-3.8-flash": ModelSpec(
         "gemini-3.8-flash", max_batch_tokens=36000, max_files=8, max_output_tokens=8192
     ),
@@ -127,11 +136,7 @@ def get_model_spec(model_name: str) -> ModelSpec:
     spec = MODEL_SPECS.get(model_name, DEFAULT_MODEL_SPEC)
     env_tokens = os.environ.get("AI_REVIEW_MAX_BATCH_TOKENS")
     env_files = os.environ.get("AI_REVIEW_MAX_BATCH_FILES")
-    tokens = (
-        int(env_tokens)
-        if env_tokens and env_tokens.isdigit()
-        else spec.max_batch_tokens
-    )
+    tokens = int(env_tokens) if env_tokens and env_tokens.isdigit() else spec.max_batch_tokens
     files = int(env_files) if env_files and env_files.isdigit() else spec.max_files
     return ModelSpec(
         name=model_name,
@@ -141,9 +146,7 @@ def get_model_spec(model_name: str) -> ModelSpec:
     )
 
 
-def filter_eligible_models(
-    candidate_models: list[str], required_tokens: int
-) -> list[str]:
+def filter_eligible_models(candidate_models: list[str], required_tokens: int) -> list[str]:
     """根據批次所需之 Token 總量，評估並篩選出具備足夠容量處理該批次之候選模型。"""
     eligible: list[str] = []
     for model_name in candidate_models:
@@ -160,16 +163,16 @@ def filter_eligible_models(
 
 
 DEFAULT_GEMINI_MODELS = [
-    # Tier 1: 主力深度推理 Flash 模型 (RPM 5, TPM 250K, RPD 20)
+    # Tier 1: 主力深度推理旗艦與 Flash 模型 (各具獨立 RPM 5, TPM 250K, RPD 20)
+    "gemini-4-hydrogen",
+    "gemini-helium",
     "gemini-3.8-flash",
     "gemini-3.6-flash",
     "gemini-3-flash-preview",
-    "gemini-flash-latest",
     # Tier 2: 高配額高吞吐 Flash Lite 模型 (RPM 15/10, TPM 250K, RPD 500/20)
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-2.5-flash-lite",
-    "gemini-flash-lite-latest",
 ]
 ACTIVE_GEMINI_MODELS = list(DEFAULT_GEMINI_MODELS)
 
@@ -199,9 +202,7 @@ class ModelPool:
         if self.env_override_var:
             custom_models = os.environ.get(self.env_override_var, "").strip()
             if custom_models:
-                return [
-                    item.strip() for item in custom_models.split(",") if item.strip()
-                ]
+                return [item.strip() for item in custom_models.split(",") if item.strip()]
         with self._lock:
             return list(self.active_models)
 

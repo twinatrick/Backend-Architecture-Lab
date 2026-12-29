@@ -38,6 +38,12 @@ public class ExternalPlatformStatusService implements IExternalPlatformStatusSer
     @Value("${gemini.api.key:}")
     private String geminiApiKey;
 
+    @Value("${gemini.api.models:}")
+    private String geminiModelsCsv;
+
+    @Value("${gemini.api.model:gemini-3.5-flash-lite}")
+    private String geminiFallbackModel;
+
     @Value("${deepseek.api.key:}")
     private String deepseekApiKey;
 
@@ -128,13 +134,14 @@ public class ExternalPlatformStatusService implements IExternalPlatformStatusSer
 
     private AiPlatformStatusVo probeAiStatus() {
         String provider = "gemini";
-        String modelName = "gemini-3.7-flash";
+        String primaryGeminiModel = resolvePrimaryGeminiModel();
+        String modelName = primaryGeminiModel;
         boolean configured = false;
         boolean apiKeyConfigured = false;
 
         if (geminiApiKey != null && !geminiApiKey.isBlank()) {
             provider = "gemini";
-            modelName = "gemini-3.7-flash";
+            modelName = primaryGeminiModel;
             apiKeyConfigured = true;
             configured = true;
         } else if (deepseekApiKey != null && !deepseekApiKey.isBlank()) {
@@ -160,5 +167,20 @@ public class ExternalPlatformStatusService implements IExternalPlatformStatusSer
                 .apiKeyConfigured(apiKeyConfigured)
                 .modelName(modelName)
                 .build();
+    }
+
+    private String resolvePrimaryGeminiModel() {
+        if (geminiModelsCsv != null && !geminiModelsCsv.isBlank()) {
+            for (String token : geminiModelsCsv.split(",")) {
+                String trimmed = token.trim();
+                if (!trimmed.isEmpty()) {
+                    return trimmed;
+                }
+            }
+        }
+        if (geminiFallbackModel != null && !geminiFallbackModel.isBlank()) {
+            return geminiFallbackModel.trim();
+        }
+        return "gemini-3.5-flash-lite";
     }
 }

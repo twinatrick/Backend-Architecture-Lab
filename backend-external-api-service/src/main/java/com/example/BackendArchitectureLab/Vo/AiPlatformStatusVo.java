@@ -21,6 +21,6 @@ public class AiPlatformStatusVo {
     private String provider;
     @ApiField(description = "是否已設定 API 金鑰", example = "true")
     private boolean apiKeyConfigured;
-    @ApiField(description = "目前啟用之模型名稱", example = "gemini-2.5-flash")
+    @ApiField(description = "目前啟用之模型名稱", example = "gemini-3.5-flash-lite")
     private String modelName;
 }
