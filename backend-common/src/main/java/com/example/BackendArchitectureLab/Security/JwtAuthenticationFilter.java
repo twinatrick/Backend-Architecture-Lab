@@ -42,6 +42,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
+    @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         return path.startsWith("/swagger-ui")
@@ -92,6 +97,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private void handleErrorResponse(HttpServletResponse response, HttpStatus status, String code, String message) throws IOException {
+        if (response.isCommitted()) {
+            return;
+        }
         response.setStatus(status.value());
         response.setContentType("application/json;charset=UTF-8");
         ResponseType<Object> failResponse = ResponseType.Fail(code, message, status.value());

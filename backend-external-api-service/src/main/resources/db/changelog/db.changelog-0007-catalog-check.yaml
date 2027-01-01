@@ -1,0 +1,59 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0007-catalog-check-01-schema
+      author: catalogcheck
+      comment: 目錄價格乾跑預檢個人批次報告與問題表
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE catalog_check_batch (
+                  id UUID PRIMARY KEY,
+                  created_by VARCHAR(255),
+                  updated_by VARCHAR(255),
+                  created_time TIMESTAMP,
+                  updated_time TIMESTAMP,
+                  owner_id UUID NOT NULL,
+                  status VARCHAR(24) NOT NULL CHECK (status IN ('PASSED', 'REVIEW_REQUIRED', 'REJECTED')),
+                  price_type VARCHAR(24) NOT NULL CHECK (price_type IN ('SELLING_PRICE', 'PURCHASE_COST')),
+                  rule_version VARCHAR(32) NOT NULL,
+                  warning_threshold NUMERIC(3,2) NOT NULL CHECK (warning_threshold > 0),
+                  total_rows INTEGER NOT NULL CHECK (total_rows BETWEEN 1 AND 500),
+                  valid_rows INTEGER NOT NULL CHECK (valid_rows BETWEEN 0 AND total_rows),
+                  error_count INTEGER NOT NULL CHECK (error_count BETWEEN 0 AND 1500),
+                  warning_count INTEGER NOT NULL CHECK (warning_count BETWEEN 0 AND 501),
+                  info_count INTEGER NOT NULL CHECK (info_count BETWEEN 0 AND 500)
+              );
+              CREATE INDEX idx_catalog_check_owner ON catalog_check_batch(owner_id, id);
+              CREATE INDEX idx_catalog_check_owner_created ON catalog_check_batch(owner_id, created_time DESC);
+              CREATE TABLE catalog_check_issue (
+                  id UUID PRIMARY KEY,
+                  created_by VARCHAR(255),
+                  updated_by VARCHAR(255),
+                  created_time TIMESTAMP,
+                  updated_time TIMESTAMP,
+                  batch_id UUID NOT NULL REFERENCES catalog_check_batch(id),
+                  issue_order INTEGER NOT NULL CHECK (issue_order BETWEEN 0 AND 1500),
+                  scope VARCHAR(8) NOT NULL CHECK (scope IN ('ROW', 'BATCH')),
+                  row_number INTEGER,
+                  sku VARCHAR(64),
+                  code VARCHAR(40) NOT NULL,
+                  severity VARCHAR(8) NOT NULL CHECK (severity IN ('ERROR', 'WARNING', 'INFO')),
+                  message VARCHAR(160) NOT NULL,
+                  baseline_price NUMERIC(10,2),
+                  candidate_price NUMERIC(10,2),
+                  CONSTRAINT uq_catalog_check_issue_order UNIQUE (batch_id, issue_order),
+                  CONSTRAINT ck_catalog_check_scope CHECK (
+                      (scope = 'ROW' AND row_number BETWEEN 1 AND 500 AND row_number IS NOT NULL)
+                      OR (scope = 'BATCH' AND row_number IS NULL AND sku IS NULL)
+                  ),
+                  CONSTRAINT ck_catalog_check_prices CHECK (
+                      (code = 'PRICE_CHANGE_WARNING' AND baseline_price > 0 AND candidate_price > 0
+                          AND baseline_price IS NOT NULL AND candidate_price IS NOT NULL)
+                      OR (code <> 'PRICE_CHANGE_WARNING' AND baseline_price IS NULL AND candidate_price IS NULL)
+                  )
+              );
+      rollback:
+        - dropTable:
+            tableName: catalog_check_issue
+        - dropTable:
+            tableName: catalog_check_batch
