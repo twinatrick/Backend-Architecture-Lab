@@ -1,5 +1,6 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Exception.AppException;
 import com.example.BackendArchitectureLab.Vo.SttResponseVo;
 import com.example.BackendArchitectureLab.Feign.AiPyServiceFeignClient;
 import com.example.BackendArchitectureLab.Service.ISttService;
@@ -12,6 +13,7 @@ import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.http.Method;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +21,7 @@ import java.io.ByteArrayInputStream;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SttService implements ISttService {
@@ -37,7 +40,7 @@ public class SttService implements ISttService {
                 minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
             }
         } catch (Exception e) {
-            System.err.println("自動建立 MinIO 儲存桶 [" + bucket + "] 失敗: " + e.getMessage());
+            log.warn("自動建立 MinIO 儲存桶 [{}] 失敗: {}", bucket, e.getMessage());
         }
     }
 
@@ -79,6 +82,8 @@ public class SttService implements ISttService {
                 vo.setAudioUrl(presignedUrl);
             }
             return vo;
+        } catch (AppException appException) {
+            throw appException;
         } catch (Exception e) {
             throw new RuntimeException("STT 暫存中轉處理異常: " + e.getMessage(), e);
         } finally {
@@ -89,7 +94,7 @@ public class SttService implements ISttService {
                         .object(objectKey)
                         .build());
             } catch (Exception e) {
-                System.err.println("無法清除 MinIO 中的 STT 暫存檔: " + e.getMessage());
+                log.warn("無法清除 MinIO 中的 STT 暫存檔 [{}]: {}", objectKey, e.getMessage());
             }
         }
     }
@@ -109,6 +114,8 @@ public class SttService implements ISttService {
                 }
             }
             return text;
+        } catch (AppException appException) {
+            throw appException;
         } catch (Exception e) {
             throw new RuntimeException("語音辨識服務異常: " + e.getMessage(), e);
         }

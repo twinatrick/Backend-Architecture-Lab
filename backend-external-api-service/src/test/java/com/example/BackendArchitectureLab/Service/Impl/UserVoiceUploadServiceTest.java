@@ -1,5 +1,9 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.CreateVoiceUploadRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateVoiceTranslationRequest;
+import org.springframework.security.access.AccessDeniedException;
+
 import com.example.BackendArchitectureLab.DataAccess.IUserVoiceUploadDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IVoiceTranslationDataAccess;
 import com.example.BackendArchitectureLab.Entity.UserVoiceUpload;
@@ -11,6 +15,7 @@ import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.SecurityUtil;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
+import com.example.BackendArchitectureLab.Dto.Query.VoiceDiarySearchQuery;
 import com.example.BackendArchitectureLab.Dto.Query.VoiceUploadSearchQuery;
 import com.example.BackendArchitectureLab.Vo.UserVoiceUploadVo;
 import com.example.BackendArchitectureLab.Vo.VoiceDiaryVo;
@@ -311,12 +316,8 @@ class UserVoiceUploadServiceTest {
         UserVoiceUploadCurrentUserService currentUploadService =
                 new UserVoiceUploadCurrentUserService(securityUtil, uploadService);
 
-        UserVoiceUploadVo saveVo = UserVoiceUploadVo.builder()
-                .audioUrl("https://example.com/a.mp3")
-                .fileName("a.mp3")
-                .fileSize(1024L)
-                .duration(10)
-                .build();
+        CreateVoiceUploadRequest request = new CreateVoiceUploadRequest(
+                "https://example.com/a.mp3", "a.mp3", 1024L, 10, null);
 
         UserVoiceUpload savedEntity = new UserVoiceUpload();
         savedEntity.setId(uploadId);
@@ -327,39 +328,41 @@ class UserVoiceUploadServiceTest {
         when(userVoiceUploadDataAccess.searchByUserId(eq(currentUserId.toString()), any(VoiceUploadSearchQuery.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(savedEntity)));
 
-        assertNotNull(currentUploadService.createCurrentUserUpload(saveVo));
+        assertNotNull(currentUploadService.createCurrentUserUpload(request));
         assertEquals(1, currentUploadService.searchCurrentUserUploads(new VoiceUploadSearchQuery()).getTotalElements());
         assertNotNull(currentUploadService.getCurrentUserUploadById(uploadId));
         assertNotNull(currentUploadService.getCurrentUserTranslationsByUploadId(uploadId));
 
-        VoiceTranslationVo transVo = new VoiceTranslationVo();
-        transVo.setTargetLanguage("en");
-        transVo.setTranslatedText("Hi");
-        transVo.setTranslationEngine("gpt");
+        CreateVoiceTranslationRequest translationRequest = new CreateVoiceTranslationRequest("en", "Hi", null, "gpt");
         VoiceTranslation savedTrans = new VoiceTranslation();
         savedTrans.setId(UUID.randomUUID());
         savedTrans.setVoiceUpload(savedEntity);
         when(voiceTranslationDataAccess.save(any(VoiceTranslation.class))).thenReturn(savedTrans);
-        assertNotNull(currentUploadService.createCurrentUserTranslation(uploadId, transVo));
+        assertNotNull(currentUploadService.createCurrentUserTranslation(uploadId, translationRequest));
 
-        // BOLA forbidden
+        // 非擁有者的語音記錄存取必須拒絕。
         savedEntity.setUserId(otherUserId.toString());
-        assertThrows(IllegalStateException.class, () -> currentUploadService.getCurrentUserUploadById(uploadId));
-        assertThrows(IllegalStateException.class,
-                () -> currentUploadService.createCurrentUserTranslation(uploadId, transVo));
-        assertThrows(IllegalStateException.class,
+        assertThrows(AccessDeniedException.class, () -> currentUploadService.getCurrentUserUploadById(uploadId));
+        assertThrows(AccessDeniedException.class,
+                () -> currentUploadService.createCurrentUserTranslation(uploadId, translationRequest));
+        assertThrows(AccessDeniedException.class,
                 () -> currentUploadService.getCurrentUserTranslationsByUploadId(uploadId));
 
         // VoiceDiaryCurrentUserService
         IVoiceDiaryService diaryService = mock(IVoiceDiaryService.class);
         VoiceDiaryCurrentUserService currentDiaryService = new VoiceDiaryCurrentUserService(securityUtil, diaryService);
-        when(diaryService.findByUserId(currentUserId.toString()))
-                .thenReturn(List.of(new VoiceDiaryVo()));
+        VoiceDiarySearchQuery diaryQuery = new VoiceDiarySearchQuery();
+        when(diaryService.searchByUserId(currentUserId.toString(), diaryQuery))
+                .thenReturn(PageResult.<VoiceDiaryVo>builder()
+                        .content(List.of(new VoiceDiaryVo()))
+                        .currentPage(0)
+                        .pageSize(20)
+                        .totalElements(1L)
+                        .totalPages(1)
+                        .build());
 
-        assertEquals(1, currentDiaryService.findCurrentUserDiaries(null).size());
-        assertEquals(1, currentDiaryService.findCurrentUserDiaries("  ").size());
-        assertEquals(1, currentDiaryService.findCurrentUserDiaries(currentUserId.toString()).size());
-        assertThrows(IllegalStateException.class,
-                () -> currentDiaryService.findCurrentUserDiaries(otherUserId.toString()));
+        assertEquals(1, currentDiaryService.searchCurrentUserDiaries(currentUserId.toString(), diaryQuery).getContent().size());
+        assertThrows(AccessDeniedException.class,
+                () -> currentDiaryService.searchCurrentUserDiaries("other-user", diaryQuery));
     }
 }

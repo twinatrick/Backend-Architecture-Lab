@@ -4,9 +4,9 @@ import com.example.BackendArchitectureLab.Service.IAquarkDataCommandService;
 import com.example.BackendArchitectureLab.Service.IAquarkDataQueryService;
 import com.example.BackendArchitectureLab.Vo.AquarkUse.AquarkDataRaw;
 import com.example.BackendArchitectureLab.Vo.AquarkUse.AverageAquark;
-import com.example.BackendArchitectureLab.Vo.AquarkUse.TimeRange;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
+import com.example.BackendArchitectureLab.Dto.Query.AquarkAverageQuery;
 import com.example.BackendArchitectureLab.Dto.Query.AquarkDataSearchQuery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -85,11 +85,11 @@ class AquarkDataControllerTest {
     }
 
     @Test
-    @DisplayName("getAverage 應呼叫 Service 並回傳平均統計")
-    void testGetAverage() {
+    @DisplayName("getAverages 應呼叫 Service 並回傳平均統計")
+    void testGetAverages() {
         Date from = new Date(1000L);
         Date to = new Date(2000L);
-        TimeRange range = new TimeRange();
+        AquarkAverageQuery range = new AquarkAverageQuery();
         range.setStart(from);
         range.setEnd(to);
 
@@ -97,7 +97,7 @@ class AquarkDataControllerTest {
         avg.setStation_id("STATION_1");
         when(aquarkDataQueryService.getAverageAquark(from, to)).thenReturn(List.of(avg));
 
-        ResponseType<List<AverageAquark>> response = controller.getAverage(range);
+        ResponseType<List<AverageAquark>> response = controller.getAverages(range);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());

@@ -24,25 +24,33 @@ def test_model_pool_isolation_and_order():
 
 def test_default_gemini_models_tiered_order():
     models = model_pool.DEFAULT_GEMINI_MODELS
-    assert models[0] == "gemini-3.8-flash"
-    assert "gemini-3.8-flash" in models
-    assert "gemini-3.6-flash" in models
-    assert "gemini-3-flash-preview" in models
-    assert "gemini-flash-latest" in models
-    assert "gemini-3.5-flash-lite" in models
-    assert "gemini-3.1-flash-lite" in models
-    assert "gemini-2.5-flash-lite" in models
-    assert "gemini-flash-lite-latest" in models
+    assert models == [
+        "gemini-4-hydrogen",
+        "gemini-helium",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3-flash-preview",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-2.5-flash-lite",
+    ]
+    # 動態別名共享底層配額池，不放入預設輪替清單避免重複扣額
+    assert "gemini-flash-latest" not in models
+    assert "gemini-flash-lite-latest" not in models
+    # 已歸零無配額模型不放入預設輪替清單
+    assert "gemini-4-neon" not in models
+    assert "gemini-4-carbon" not in models
+    assert "gemini-3.1-pro-preview" not in models
     assert "gemini-2.5-flash" not in models
     assert "gemini-3.7-flash" not in models
     assert "gemini-3.5-flash" not in models
     assert "gemini-2.0-flash" not in models
     assert "gemini-1.5-flash" not in models
-    # 高額度 Lite 模型排在主要 Flash 模型之後做為防線
+    # 高額度 Lite 模型排在主要旗艦與 Flash 模型之後做為承接防線
+    idx_4h = models.index("gemini-4-hydrogen")
     idx_38 = models.index("gemini-3.8-flash")
-    idx_latest = models.index("gemini-flash-latest")
     idx_35_lite = models.index("gemini-3.5-flash-lite")
-    assert idx_38 < idx_latest < idx_35_lite
+    assert idx_4h < idx_38 < idx_35_lite
 
 
 def test_default_groq_models_priority_order():
@@ -91,6 +99,16 @@ def test_model_pool_thread_safety():
 
 
 def test_model_spec_registry_and_capacity():
+    spec_4h = model_pool.get_model_spec("gemini-4-hydrogen")
+    assert spec_4h.max_batch_tokens == 36000
+    assert spec_4h.max_files == 8
+    assert spec_4h.max_output_tokens == 8192
+
+    spec_helium = model_pool.get_model_spec("gemini-helium")
+    assert spec_helium.max_batch_tokens == 36000
+    assert spec_helium.max_files == 8
+    assert spec_helium.max_output_tokens == 8192
+
     spec_38 = model_pool.get_model_spec("gemini-3.8-flash")
     assert spec_38.max_batch_tokens == 36000
     assert spec_38.max_files == 8

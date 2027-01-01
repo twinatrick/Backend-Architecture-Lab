@@ -1,5 +1,8 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserJobLinkRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserJobLinkRequest;
+
 import com.example.BackendArchitectureLab.DataAccess.IJobPostingDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserJobLinkDataAccess;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
@@ -9,6 +12,8 @@ import com.example.BackendArchitectureLab.Entity.Company;
 import com.example.BackendArchitectureLab.Entity.JobPosting;
 import com.example.BackendArchitectureLab.Entity.UserJobLink;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Feign.UserServiceFeignClient;
 import com.example.BackendArchitectureLab.Mapper.UserJobLinkMapper;
 import com.example.BackendArchitectureLab.Service.IUserJobLinkService;
@@ -142,9 +147,9 @@ class UserJobLinkServiceTest {
     @Test
     @DisplayName("Should create user job link successfully")
     void testCreateUserJobLink() {
-        UserJobLinkVo inputVo = new UserJobLinkVo();
-        inputVo.setUserId(userId.toString());
-        inputVo.setJobPostingId(jobPostingId.toString());
+        CreateUserJobLinkRequest inputVo = new CreateUserJobLinkRequest();
+        inputVo.setUserId(userId);
+        inputVo.setJobPostingId(jobPostingId);
         inputVo.setUserNotes("Interested");
 
         when(userServiceFeignClient.existsUserById(userId)).thenReturn(true);
@@ -166,45 +171,35 @@ class UserJobLinkServiceTest {
     @Test
     @DisplayName("Should throw exception when user not found in createUserJobLink")
     void testCreateUserJobLink_UserNotFound() {
-        UserJobLinkVo inputVo = new UserJobLinkVo();
-        inputVo.setUserId(UUID.randomUUID().toString());
-        inputVo.setJobPostingId(jobPostingId.toString());
+        CreateUserJobLinkRequest inputVo = new CreateUserJobLinkRequest();
+        inputVo.setUserId(UUID.randomUUID());
+        inputVo.setJobPostingId(jobPostingId);
 
         when(userServiceFeignClient.existsUserById(any(UUID.class))).thenReturn(false);
 
-        assertThrows(IllegalArgumentException.class, () -> userJobLinkService.createUserJobLink(inputVo));
+        assertThrows(ResourceNotFoundException.class, () -> userJobLinkService.createUserJobLink(inputVo));
     }
 
     @Test
     @DisplayName("Should throw exception when job posting not found in createUserJobLink")
     void testCreateUserJobLink_JobPostingNotFound() {
-        UserJobLinkVo inputVo = new UserJobLinkVo();
-        inputVo.setUserId(userId.toString());
-        inputVo.setJobPostingId(UUID.randomUUID().toString());
+        CreateUserJobLinkRequest inputVo = new CreateUserJobLinkRequest();
+        inputVo.setUserId(userId);
+        inputVo.setJobPostingId(UUID.randomUUID());
 
         when(userServiceFeignClient.existsUserById(userId)).thenReturn(true);
         when(jobPostingDataAccess.findById(any(UUID.class))).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class, () -> userJobLinkService.createUserJobLink(inputVo));
+        assertThrows(ResourceNotFoundException.class, () -> userJobLinkService.createUserJobLink(inputVo));
     }
 
     @Test
-    @DisplayName("Should handle null user id in createUserJobLink")
+    @DisplayName("新增關聯缺少使用者時不得寫入")
     void testCreateUserJobLink_NullUserId() {
-        UserJobLinkVo inputVo = new UserJobLinkVo();
-        inputVo.setJobPostingId(jobPostingId.toString());
-
-        when(jobPostingDataAccess.findById(jobPostingId)).thenReturn(Optional.of(testJobPosting));
-        when(userJobLinkDataAccess.save(any(UserJobLink.class))).thenAnswer(invocation -> {
-            UserJobLink link = invocation.getArgument(0);
-            link.setId(linkId);
-            return link;
-        });
-
-        UserJobLinkVo result = userJobLinkService.createUserJobLink(inputVo);
-
-        assertNotNull(result);
-        verify(userJobLinkDataAccess).save(any(UserJobLink.class));
+        CreateUserJobLinkRequest inputVo = new CreateUserJobLinkRequest();
+        inputVo.setJobPostingId(jobPostingId);
+        assertThrows(IllegalArgumentException.class, () -> userJobLinkService.createUserJobLink(inputVo));
+        verify(userJobLinkDataAccess, never()).save(any(UserJobLink.class));
     }
 
     @Test
@@ -266,7 +261,7 @@ class UserJobLinkServiceTest {
     void testGetUserJobLinkById_NotFound() {
         when(userJobLinkDataAccess.findById(any(UUID.class))).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ResourceNotFoundException.class,
                 () -> userJobLinkService.getUserJobLinkById(linkId.toString()));
     }
 
@@ -292,7 +287,7 @@ class UserJobLinkServiceTest {
     void testDeleteUserJobLink_NotFound() {
         when(userJobLinkDataAccess.findById(linkId)).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ResourceNotFoundException.class,
                 () -> userJobLinkService.deleteUserJobLink(linkId.toString()));
     }
 
@@ -355,10 +350,12 @@ class UserJobLinkServiceTest {
     @Test
     @DisplayName("Should throw exception when job already bound to user")
     void testAddJobToCurrentUser_AlreadyBound() {
+        when(userServiceFeignClient.existsUserById(userId)).thenReturn(true);
         when(userJobLinkDataAccess.existsByUserIdAndJobPostingId(userId, jobPostingId)).thenReturn(true);
 
-        assertThrows(IllegalArgumentException.class,
+        ResourceConflictException ex = assertThrows(ResourceConflictException.class,
                 () -> userJobLinkService.addJobToCurrentUser(userId.toString(), jobPostingId.toString()));
+        assertEquals("Job already bound to current user", ex.getMessage());
     }
 
     @Test
@@ -384,7 +381,7 @@ class UserJobLinkServiceTest {
     void testRemoveJobFromCurrentUser_NotFound() {
         when(userJobLinkDataAccess.existsByUserIdAndJobPostingId(userId, jobPostingId)).thenReturn(false);
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ResourceNotFoundException.class,
                 () -> userJobLinkService.removeJobFromCurrentUser(userId.toString(), jobPostingId.toString()));
     }
 
@@ -409,15 +406,14 @@ class UserJobLinkServiceTest {
     @Test
     @DisplayName("Should update user job link successfully")
     void testUpdateUserJobLink() {
-        UserJobLinkVo updateVo = new UserJobLinkVo();
-        updateVo.setId(linkId.toString());
+        UpdateUserJobLinkRequest updateVo = new UpdateUserJobLinkRequest();
         updateVo.setUserNotes("Updated notes");
         updateVo.setGeminiFeedback("Good candidate");
 
         when(userJobLinkDataAccess.findById(linkId)).thenReturn(Optional.of(testLink));
         when(userJobLinkDataAccess.save(any(UserJobLink.class))).thenReturn(testLink);
 
-        UserJobLinkVo result = userJobLinkService.updateUserJobLink(updateVo);
+        UserJobLinkVo result = userJobLinkService.updateUserJobLink(linkId.toString(), updateVo);
 
         assertNotNull(result);
         verify(userJobLinkDataAccess).findById(linkId);
@@ -427,21 +423,41 @@ class UserJobLinkServiceTest {
     @Test
     @DisplayName("Should throw exception when update id is null")
     void testUpdateUserJobLink_NullId() {
-        UserJobLinkVo updateVo = new UserJobLinkVo();
+        UpdateUserJobLinkRequest updateVo = new UpdateUserJobLinkRequest();
         updateVo.setUserNotes("Updated");
-        assertThrows(IllegalArgumentException.class, () -> userJobLinkService.updateUserJobLink(updateVo));
+        assertThrows(IllegalArgumentException.class, () -> userJobLinkService.updateUserJobLink(null, updateVo));
+    }
+
+    @Test
+    @DisplayName("更新省略或 null 保留原值，空字串清空且不可變更關聯")
+    void updatePreservesOmittedFieldsAndAllowsExplicitEmptyText() {
+        testLink.setGeminiFeedback("原有回饋");
+        when(userJobLinkDataAccess.findById(linkId)).thenReturn(Optional.of(testLink));
+        when(userJobLinkDataAccess.save(any(UserJobLink.class))).thenReturn(testLink);
+
+        userJobLinkService.updateUserJobLink(linkId.toString(), new UpdateUserJobLinkRequest());
+        assertEquals("Interested", testLink.getUserNotes());
+        assertEquals("原有回饋", testLink.getGeminiFeedback());
+
+        UpdateUserJobLinkRequest request = new UpdateUserJobLinkRequest();
+        request.setUserNotes("");
+        userJobLinkService.updateUserJobLink(linkId.toString(), request);
+        assertEquals("", testLink.getUserNotes());
+        assertEquals("原有回饋", testLink.getGeminiFeedback());
+        assertEquals(userId, testLink.getUserId());
+        assertSame(testJobPosting, testLink.getJobPosting());
+        verifyNoInteractions(userServiceFeignClient);
     }
 
     @Test
     @DisplayName("Should throw exception when update link not found")
     void testUpdateUserJobLink_NotFound() {
-        UserJobLinkVo updateVo = new UserJobLinkVo();
-        updateVo.setId(UUID.randomUUID().toString());
+        UpdateUserJobLinkRequest updateVo = new UpdateUserJobLinkRequest();
         updateVo.setUserNotes("Updated");
 
         when(userJobLinkDataAccess.findById(any(UUID.class))).thenReturn(Optional.empty());
 
-        assertThrows(AppException.class, () -> userJobLinkService.updateUserJobLink(updateVo));
+        assertThrows(AppException.class, () -> userJobLinkService.updateUserJobLink(UUID.randomUUID().toString(), updateVo));
     }
 
     @Test

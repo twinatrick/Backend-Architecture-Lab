@@ -13,6 +13,8 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequ
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationOk;
 import com.example.BackendArchitectureLab.Vo.CurrentUserSkillVo;
 import com.example.BackendArchitectureLab.Dto.Request.BatchIdsRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillRequest;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Vo.SkillVo;
@@ -21,7 +23,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -43,8 +44,8 @@ public class SkillController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "新增技能", description = "建立新的技能。")
     public ResponseType<SkillVo> addSkill(
-            @ApiBody(description = "技能資料") SkillVo skill) {
-        return ResponseType.Success(skillService.addSkill(skill), "技能新增成功");
+            @ApiBody(description = "技能新增請求") CreateSkillRequest request) {
+        return ResponseType.Success(skillService.addSkill(request), "技能新增成功");
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -85,9 +86,8 @@ public class SkillController {
     @ApiOperationBadRequest(summary = "更新技能", description = "更新一筆既有的技能。")
     public ResponseType<String> updateSkill(
             @ApiPath(description = "技能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id,
-            @ApiBody(description = "技能更新資料") SkillVo skill) {
-        skill.setId(id);
-        skillService.updateSkill(skill);
+            @ApiBody(description = "技能更新請求") UpdateSkillRequest request) {
+        skillService.updateSkill(id, request);
         return ResponseType.Success("技能更新成功");
     }
 
@@ -96,9 +96,7 @@ public class SkillController {
     @ApiOperationBadRequest(summary = "刪除技能", description = "刪除一筆技能。")
     public ResponseType<String> deleteSkill(
             @ApiPath(description = "技能唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id) {
-        SkillVo skill = new SkillVo();
-        skill.setId(id);
-        skillService.deleteSkill(skill);
+        skillService.deleteSkill(id);
         return ResponseType.Success("技能刪除成功");
     }
 

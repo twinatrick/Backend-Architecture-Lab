@@ -246,20 +246,22 @@ class DiscordManagementServiceTest {
     }
 
     @Test
-    @DisplayName("getSessionMessages: 成功取得訊息列表")
+    @DisplayName("getSessionMessages: 成功取得有界分頁訊息列表")
     void getSessionMessages_Success() {
         UUID id = UUID.randomUUID();
         DiscordGfSession session = new DiscordGfSession();
         List<DiscordGfMessage> messages = List.of(new DiscordGfMessage());
         List<DiscordGfMessageVo> vos = List.of(new DiscordGfMessageVo());
         when(discordGfSessionDataAccess.findById(id)).thenReturn(Optional.of(session));
-        when(discordGfMessageDataAccess.findMessagesBySessionId(id)).thenReturn(messages);
+        when(discordGfMessageDataAccess.findMessagesPageBySessionId(any(UUID.class), any()))
+                .thenReturn(new PageImpl<>(messages, PageRequest.of(0, 50), 1));
         when(discordGfMessageMapper.toVoList(messages)).thenReturn(vos);
 
-        List<DiscordGfMessageVo> result = service.getSessionMessages(id);
+        PageResult<DiscordGfMessageVo> result = service.getSessionMessages(id, 0, 50);
 
-        assertEquals(1, result.size());
-        verify(discordGfMessageDataAccess).findMessagesBySessionId(id);
+        assertEquals(1, result.getContent().size());
+        assertEquals(50, result.getPageSize());
+        verify(discordGfMessageDataAccess).findMessagesPageBySessionId(any(UUID.class), any());
     }
 
     @Test
@@ -268,7 +270,7 @@ class DiscordManagementServiceTest {
         UUID id = UUID.randomUUID();
         when(discordGfSessionDataAccess.findById(id)).thenReturn(Optional.empty());
 
-        AppException ex = assertThrows(AppException.class, () -> service.getSessionMessages(id));
+        AppException ex = assertThrows(AppException.class, () -> service.getSessionMessages(id, 0, 50));
         assertEquals(404, ex.getHttpStatus());
     }
 

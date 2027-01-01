@@ -3,6 +3,8 @@ package com.example.BackendArchitectureLab.Service.Impl;
 import com.example.BackendArchitectureLab.Config.MealLineClient;
 import com.example.BackendArchitectureLab.Config.MealProperties;
 import com.example.BackendArchitectureLab.Config.MealStorageClient;
+import com.example.BackendArchitectureLab.Config.OperationalReporterConfig;
+import com.example.BackendArchitectureLab.DataAccess.Impl.OperationalIncidentOutboxDataAccessImpl;
 import com.example.BackendArchitectureLab.DataAccess.MealLineDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.MealMediaDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.MealReceiptDataAccess;
@@ -55,6 +57,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
@@ -108,6 +111,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         MealImageValidator.class,
         MealProperties.class,
         TransactionExecutor.class,
+        OperationalReporterConfig.class,
+        OperationalIncidentOutboxDataAccessImpl.class,
+        OperationalIncidentOutboxService.class,
         MealMediaCleanupWorker.class,
         MealScheduledMaintenanceWorker.class
 })
@@ -130,6 +136,7 @@ class MealWorkflowTest {
 
     @BeforeEach
     void reset() {
+        jdbc.update("delete from operational_incident_outbox");
         jdbc.update("delete from meal_line_notification_outbox");
         jdbc.update("delete from meal_line_event_dedup");
         jdbc.update("delete from meal_draft");
@@ -767,6 +774,91 @@ class MealWorkflowTest {
         }
     }
 
+    @Test
+    void outboxLeaseExecutesOutsideTransactionsRecoversExpiredLeaseFencesStaleWorkerAndBatchesDraftExpiry() {
+        MealLineBindingCodeVo codeVo = lineService.generateBindingCode(userId);
+        lineService.handleIncomingCommand("evt-lease-bind", "rep-lease-1", "U_LINE_LEASE", "綁定 " + codeVo.getBindingCode());
+
+        ResolveRestaurantLocationRequest manualLocReq = new ResolveRestaurantLocationRequest();
+        manualLocReq.setDisplayName("租約測試食堂");
+        manualLocReq.setFloorText("1F");
+        MealRestaurantLocationVo manualLoc = locations.resolveOrUpdateLocation(userId, manualLocReq);
+        jdbc.update("update meal_restaurant_location set next_check_due_at = TIMESTAMP '2000-01-01 00:00:00' where id = ?",
+                manualLoc.getId());
+        locations.runQuarterlyStatusChecks(new Date());
+        assertEquals(1, count("meal_line_notification_outbox"));
+
+        // 1. 驗證外部 LINE push 在交易外執行、DB 已處於 PROCESSING 租約狀態，且附帶穩定 retryKey
+        jdbc.update("update meal_line_notification_outbox set next_attempt_at = TIMESTAMP '2000-01-01 00:00:00'");
+        lineClient.failPush = true;
+        lineClient.duringPush = () -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+                    "外部 LINE push 必須在資料庫交易外執行");
+            assertEquals("PROCESSING", jdbc.queryForObject(
+                    "select status from meal_line_notification_outbox", String.class));
+            assertNotNull(jdbc.queryForObject(
+                    "select claim_id from meal_line_notification_outbox", UUID.class));
+            assertNotNull(jdbc.queryForObject(
+                    "select lease_expires_at from meal_line_notification_outbox", Date.class));
+        };
+        lineService.dispatchDueNotifications(new Date());
+        lineClient.duringPush = null;
+        assertEquals("FAILED", jdbc.queryForObject("select status from meal_line_notification_outbox", String.class));
+        UUID firstRetryKey = lineClient.retryKeys.getLast();
+        assertNotNull(firstRetryKey);
+
+        // 2. 驗證 PROCESSING 過期租約可自動恢復重新領取，且重送使用相同穩定 retryKey
+        UUID staleClaim = UUID.randomUUID();
+        jdbc.update("update meal_line_notification_outbox set status = 'PROCESSING', claim_id = ?, "
+                + "lease_expires_at = TIMESTAMP '2000-01-01 00:00:00'", staleClaim);
+        lineClient.failPush = false;
+        lineService.dispatchDueNotifications(new Date());
+        assertEquals("SENT", jdbc.queryForObject("select status from meal_line_notification_outbox", String.class));
+        assertEquals(firstRetryKey, lineClient.retryKeys.getLast());
+
+        // 3. 驗證舊領取者（慢執行緒租約過期被新領取者接手並標記 SENT）返回失敗時絕不覆寫新狀態
+        UUID newerClaim = UUID.randomUUID();
+        jdbc.update("update meal_line_notification_outbox set status = 'PENDING', attempt_count = 0, "
+                + "claim_id = null, lease_expires_at = null, next_attempt_at = TIMESTAMP '2000-01-01 00:00:00'");
+        lineClient.failPush = true;
+        lineClient.duringPush = () -> jdbc.update(
+                "update meal_line_notification_outbox set status = 'SENT', claim_id = ?, lease_expires_at = null",
+                newerClaim);
+        lineService.dispatchDueNotifications(new Date());
+        lineClient.duringPush = null;
+        lineClient.failPush = false;
+        assertEquals("SENT", jdbc.queryForObject("select status from meal_line_notification_outbox", String.class));
+        assertEquals(newerClaim, jdbc.queryForObject("select claim_id from meal_line_notification_outbox", UUID.class));
+
+        // 4. 驗證超過單批 20 筆的過期草稿可由有界多批獨立短交易一次清理完畢
+        for (int index = 0; index < 25; index++) {
+            UUID draftUser = UUID.randomUUID();
+            MealLineBindingCodeVo c = lineService.generateBindingCode(draftUser);
+            String lineUser = "U_BATCH_" + index;
+            lineService.handleIncomingCommand("evt-b-" + index, "rep-b-" + index, lineUser, "綁定 " + c.getBindingCode());
+            lineService.handleIncomingCommand("evt-d-" + index, "rep-d-" + index, lineUser, "記一筆");
+        }
+        jdbc.update("update meal_draft set expires_at = TIMESTAMP '2000-01-01 00:00:00' where status = 'ACTIVE'");
+        assertEquals(25, jdbc.queryForObject(
+                "select count(*) from meal_draft where status = 'ACTIVE'", Integer.class));
+        lineService.expireStaleDrafts(new Date());
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from meal_draft where status = 'ACTIVE'", Integer.class));
+        assertEquals(25, jdbc.queryForObject(
+                "select count(*) from meal_draft where status = 'EXPIRED'", Integer.class));
+
+        // 5. 驗證重試耗盡轉為 ALERT 時，於同一本地交易寫入持久維運待報紀錄（OPS-02）
+        jdbc.update("update meal_line_notification_outbox set status = 'FAILED', attempt_count = 4, "
+                + "claim_id = null, lease_expires_at = null, next_attempt_at = TIMESTAMP '2000-01-01 00:00:00'");
+        lineClient.failPush = true;
+        lineService.dispatchDueNotifications(new Date());
+        lineClient.failPush = false;
+        assertEquals("ALERT", jdbc.queryForObject("select status from meal_line_notification_outbox", String.class));
+        assertEquals(1, jdbc.queryForObject("select count(*) from operational_incident_outbox", Integer.class));
+        assertEquals("MEAL_LINE_NOTIFICATION_EXHAUSTED", jdbc.queryForObject(
+                "select incident_type from operational_incident_outbox", String.class));
+    }
+
     private int count(String table) {
         return jdbc.queryForObject("select count(*) from " + table, Integer.class);
     }
@@ -862,7 +954,9 @@ class MealWorkflowTest {
     static class FakeMealLineClient implements MealLineClient {
         final List<String> replies = new ArrayList<>();
         final List<String> pushes = new ArrayList<>();
+        final List<UUID> retryKeys = new ArrayList<>();
         boolean failPush;
+        Runnable duringPush;
 
         @Override
         public boolean isConfigured() {
@@ -876,6 +970,15 @@ class MealWorkflowTest {
 
         @Override
         public void pushText(String lineUserId, String text) {
+            pushText(lineUserId, text, null);
+        }
+
+        @Override
+        public void pushText(String lineUserId, String text, UUID retryKey) {
+            retryKeys.add(retryKey);
+            if (duringPush != null) {
+                duringPush.run();
+            }
             if (failPush) {
                 throw new IllegalStateException("Simulated LINE push failure");
             }

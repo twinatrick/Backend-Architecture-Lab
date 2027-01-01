@@ -49,7 +49,7 @@ public class OpenApiAggregatorController {
     private static final ObjectMapper swaggerMapper = Json.mapper();
 
     private final DiscoveryClient discoveryClient;
-    private final WebClient webClient = WebClient.create();
+    private final WebClient webClient;
 
     @GetMapping(value = "/v3/api-docs-merged", produces = MediaType.APPLICATION_JSON_VALUE)
     public Mono<String> getMergedOpenApi() {

@@ -7,6 +7,8 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationBadRequ
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiOperationOk;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiPath;
 import com.example.BackendArchitectureLab.Dto.Query.VoiceUploadSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Request.CreateVoiceUploadRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateVoiceTranslationRequest;
 import com.example.BackendArchitectureLab.Service.IUserVoiceUploadCurrentUserService;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
@@ -33,8 +35,8 @@ public class VoiceUploadController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "建立語音上傳", description = "建立新的語音上傳記錄並綁定當前使用者。")
     public ResponseType<UserVoiceUploadVo> createUpload(
-            @ApiBody(description = "語音上傳記錄資料") UserVoiceUploadVo vo) {
-        return new ResponseType<>(voiceUploadCurrentUserService.createCurrentUserUpload(vo));
+            @ApiBody(description = "語音上傳記錄資料") CreateVoiceUploadRequest request) {
+        return new ResponseType<>(voiceUploadCurrentUserService.createCurrentUserUpload(request));
     }
 
     @GetMapping("/{id}")
@@ -58,8 +60,8 @@ public class VoiceUploadController {
     @ApiOperationBadRequest(summary = "建立語音翻譯", description = "為指定語音上傳建立翻譯記錄，僅限擁有者。")
     public ResponseType<VoiceTranslationVo> createTranslation(
             @ApiPath(name = "id", description = "語音上傳記錄 UUID", format = "uuid") UUID uploadId,
-            @ApiBody(description = "語音翻譯記錄資料") VoiceTranslationVo vo) {
-        return new ResponseType<>(voiceUploadCurrentUserService.createCurrentUserTranslation(uploadId, vo));
+            @ApiBody(description = "語音翻譯記錄資料") CreateVoiceTranslationRequest request) {
+        return new ResponseType<>(voiceUploadCurrentUserService.createCurrentUserTranslation(uploadId, request));
     }
 
     @GetMapping("/{id}/translations")

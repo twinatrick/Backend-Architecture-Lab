@@ -1,17 +1,22 @@
 package com.example.BackendArchitectureLab.Service;
 
+import com.example.BackendArchitectureLab.Dto.Request.BatchFunctionDeleteItem;
+import com.example.BackendArchitectureLab.Dto.Request.BatchFunctionUpsertItem;
+import com.example.BackendArchitectureLab.Dto.Request.CreateFunctionRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateFunctionRequest;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 
 import java.util.List;
+import java.util.UUID;
 
 public interface IFunctionCommandService {
-    FunctionVo addFunction(FunctionVo functionVo);
+    FunctionVo addFunction(CreateFunctionRequest request);
 
-    void updateFunction(FunctionVo functionVo);
+    void updateFunction(UUID id, UpdateFunctionRequest request);
 
-    void deleteFunction(FunctionVo functionVo);
+    void deleteFunction(UUID id);
 
-    void deleteFunction(List<FunctionVo> function);
+    void deleteFunctions(List<BatchFunctionDeleteItem> items);
 
-    void saveFunction(List<FunctionVo> function);
+    void saveFunctions(List<BatchFunctionUpsertItem> items);
 }

@@ -12,4 +12,8 @@ databaseChangeLog:
   - include:
       file: db/changelog/db.changelog-0006-personal-meals.yaml
   - include:
+      file: db/changelog/db.changelog-0007-meal-outbox-lease.yaml
+  - include:
+      file: db/changelog/db.changelog-0008-operational-incident-outbox.yaml
+  - include:
       file: db/changelog/db.changelog-0007-catalog-check.yaml

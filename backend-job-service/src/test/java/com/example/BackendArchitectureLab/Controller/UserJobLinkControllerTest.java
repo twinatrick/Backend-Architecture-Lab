@@ -1,6 +1,8 @@
 package com.example.BackendArchitectureLab.Controller;
 
 import com.example.BackendArchitectureLab.Service.IUserJobLinkService;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserJobLinkRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserJobLinkRequest;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.example.BackendArchitectureLab.Dto.Query.UserJobLinkSearchQuery;
@@ -65,40 +67,45 @@ class UserJobLinkControllerTest {
     void testAddUserJobLink() {
         UserJobLinkVo vo = new UserJobLinkVo();
         vo.setUserId(UUID.randomUUID().toString());
-        when(userJobLinkService.createUserJobLink(vo)).thenReturn(vo);
+        CreateUserJobLinkRequest request = new CreateUserJobLinkRequest();
+        request.setUserId(UUID.fromString(vo.getUserId()));
+        when(userJobLinkService.createUserJobLink(request)).thenReturn(vo);
 
-        ResponseType<UserJobLinkVo> response = controller.addUserJobLink(vo);
+        ResponseType<UserJobLinkVo> response = controller.addUserJobLink(request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals(vo, response.getData());
-        verify(userJobLinkService).createUserJobLink(vo);
+        verify(userJobLinkService).createUserJobLink(request);
     }
 
     @Test
     @DisplayName("updateUserJobLink 應呼叫 Service 更新使用者職缺連結")
     void testUpdateUserJobLink() {
+        UUID linkId = UUID.randomUUID();
         UserJobLinkVo vo = new UserJobLinkVo();
-        vo.setId(UUID.randomUUID().toString());
-        when(userJobLinkService.updateUserJobLink(vo)).thenReturn(vo);
+        vo.setId(linkId.toString());
+        UpdateUserJobLinkRequest request = new UpdateUserJobLinkRequest();
+        when(userJobLinkService.updateUserJobLink(vo.getId(), request)).thenReturn(vo);
 
-        ResponseType<UserJobLinkVo> response = controller.updateUserJobLink(vo.getId(), vo);
+        ResponseType<UserJobLinkVo> response = controller.updateUserJobLink(linkId, request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
         assertEquals(vo, response.getData());
-        verify(userJobLinkService).updateUserJobLink(vo);
+        verify(userJobLinkService).updateUserJobLink(vo.getId(), request);
     }
 
     @Test
     @DisplayName("getUserJobLinkById 應呼叫 Service 取得連結詳情")
     void testGetUserJobLinkById() {
-        String id = UUID.randomUUID().toString();
+        UUID linkId = UUID.randomUUID();
+        String id = linkId.toString();
         UserJobLinkVo vo = new UserJobLinkVo();
         vo.setId(id);
         when(userJobLinkService.getUserJobLinkById(id)).thenReturn(vo);
 
-        ResponseType<UserJobLinkVo> response = controller.getUserJobLinkById(id);
+        ResponseType<UserJobLinkVo> response = controller.getUserJobLinkById(linkId);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
@@ -109,11 +116,12 @@ class UserJobLinkControllerTest {
     @Test
     @DisplayName("getUserJobLinksByUserId 應呼叫 Service 取得使用者所有職缺連結")
     void testGetUserJobLinksByUserId() {
-        String userId = UUID.randomUUID().toString();
+        UUID userUuid = UUID.randomUUID();
+        String userId = userUuid.toString();
         UserJobLinkVo vo = new UserJobLinkVo();
         when(userJobLinkService.getUserJobLinksByUserId(userId)).thenReturn(List.of(vo));
 
-        ResponseType<List<UserJobLinkVo>> response = controller.getUserJobLinksByUserId(userId);
+        ResponseType<List<UserJobLinkVo>> response = controller.getUserJobLinksByUserId(userUuid);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
@@ -124,11 +132,12 @@ class UserJobLinkControllerTest {
     @Test
     @DisplayName("getUserJobLinksByJobPostingId 應呼叫 Service 取得職缺所有使用者連結")
     void testGetUserJobLinksByJobPostingId() {
-        String jobPostingId = UUID.randomUUID().toString();
+        UUID jobPostingUuid = UUID.randomUUID();
+        String jobPostingId = jobPostingUuid.toString();
         UserJobLinkVo vo = new UserJobLinkVo();
         when(userJobLinkService.getUserJobLinksByJobPostingId(jobPostingId)).thenReturn(List.of(vo));
 
-        ResponseType<List<UserJobLinkVo>> response = controller.getUserJobLinksByJobPostingId(jobPostingId);
+        ResponseType<List<UserJobLinkVo>> response = controller.getUserJobLinksByJobPostingId(jobPostingUuid);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
@@ -139,9 +148,10 @@ class UserJobLinkControllerTest {
     @Test
     @DisplayName("deleteUserJobLink 應呼叫 Service 刪除使用者職缺連結")
     void testDeleteUserJobLink() {
-        String id = UUID.randomUUID().toString();
+        UUID linkId = UUID.randomUUID();
+        String id = linkId.toString();
 
-        ResponseType<String> response = controller.deleteUserJobLink(id);
+        ResponseType<String> response = controller.deleteUserJobLink(linkId);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());

@@ -28,8 +28,8 @@ export default function (data) {
     const params = buildHeaders(data.token);
     const baseUrl = DEFAULT_BASE_URL;
 
-    // 1. 取得感測器欄位清單 (GET /api/aquarkData/getColumnNameList)
-    const resCol = http.get(`${baseUrl}/api/aquarkData/getColumnNameList`, params);
+    // 1. 取得感測器欄位清單 (GET /api/aquarkData/columns)
+    const resCol = http.get(`${baseUrl}/api/aquarkData/columns`, params);
     alertLatency.add(resCol.timings.duration);
     check(resCol, {
         'Aquark Column Names 200': (r) => r.status === 200,

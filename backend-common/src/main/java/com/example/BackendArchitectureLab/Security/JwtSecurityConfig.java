@@ -1,6 +1,9 @@
 package com.example.BackendArchitectureLab.Security;
 
+import com.example.BackendArchitectureLab.Vo.ResponseType;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -33,12 +36,18 @@ public class JwtSecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationFilter jwtAuthenticationFilter,
-            IgnoreUrlsProvider ignoreUrlsProvider) throws Exception {
+            IgnoreUrlsProvider ignoreUrlsProvider,
+            ObjectMapper objectMapper) throws Exception {
         String[] ignoredUrls = ignoreUrlsProvider.getIgnoredUrls();
 
         http
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .exceptionHandling(errors -> errors
+                    .authenticationEntryPoint((request, response, exception) ->
+                            writeSecurityError(response, objectMapper, 401, "AUTH_ERROR", "Unauthorized"))
+                    .accessDeniedHandler((request, response, exception) ->
+                            writeSecurityError(response, objectMapper, 403, "FORBIDDEN", "Forbidden")))
             .authorizeHttpRequests(auth -> {
                 if (ignoredUrls.length > 0) {
                     auth.requestMatchers(ignoredUrls).permitAll();
@@ -48,6 +57,13 @@ public class JwtSecurityConfig {
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private void writeSecurityError(HttpServletResponse response, ObjectMapper objectMapper,
+                                    int status, String errorType, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        objectMapper.writeValue(response.getWriter(), ResponseType.Fail(errorType, message, status));
     }
 
     @Bean

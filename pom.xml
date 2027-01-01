@@ -446,45 +446,32 @@
                     <version>0.8.12</version>
                     <configuration>
                         <excludes>
+                            <!-- 對外介面、資料模型、自動產生轉換器與資料存取介面（透過 HTTP 契約／整合測試驗證） -->
                             <exclude>com/example/BackendArchitectureLab/Controller/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/Entity/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/Vo/**</exclude>
+                            <exclude>com/example/BackendArchitectureLab/Dto/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/Mapper/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/DataAccess/specification/**</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Config/**</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Aop/**</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Filter/**</exclude>
-                            <exclude>com/example/BackendArchitectureLab/WebSocket/**</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Timer/**</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Exception/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/Repository/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/DataAccess/I*.class</exclude>
                             <exclude>com/example/BackendArchitectureLab/Service/I*.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Crawler/**</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Security/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/Annotation/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/Util/*Mapper.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/BaseOpenAiService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/GeminiService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/ChatService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/TtsService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/SttService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/UsageTrackService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/TtsRefAudioService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/LineGfService.class</exclude>
+                            <!-- 框架組態、排程包裝、安全過濾器與 WebSocket 端點（透過 WebApplicationContextRunner 安全鏈與整合測試驗證） -->
+                            <exclude>com/example/BackendArchitectureLab/Config/**</exclude>
+                            <exclude>com/example/BackendArchitectureLab/Filter/**</exclude>
+                            <exclude>com/example/BackendArchitectureLab/WebSocket/**</exclude>
+                            <exclude>com/example/BackendArchitectureLab/Timer/**</exclude>
+                            <exclude>com/example/BackendArchitectureLab/Security/**</exclude>
+                            <!-- 外部網頁爬蟲與第三方通訊平台 Bot SDK 事件監聽器（無本地沙盒，核心業務已拆至可測 Service） -->
+                            <exclude>com/example/BackendArchitectureLab/Crawler/**</exclude>
                             <exclude>com/example/BackendArchitectureLab/Service/Impl/LineGfRichMenuService.class</exclude>
                             <exclude>com/example/BackendArchitectureLab/Service/Impl/LineWebhookService.class</exclude>
                             <exclude>com/example/BackendArchitectureLab/Service/Impl/LineDiaryService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/BotConfigService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/VoiceDiaryService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/ApiUsageLogService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/GitHubModelsService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/CompositeAiService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/LearnService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/DeepSeekService.class</exclude>
-                            <exclude>com/example/BackendArchitectureLab/Service/Impl/GroqService.class</exclude>
                             <exclude>com/example/BackendArchitectureLab/Service/Impl/CacheStatsConsumer.class</exclude>
                             <exclude>com/example/BackendArchitectureLab/Service/Discord/**</exclude>
+                            <!-- 測試輔助與啟動入口 -->
                             <exclude>com/example/BackendArchitectureLab/TestSupport/**</exclude>
                             <exclude>**/*Application.class</exclude>
                         </excludes>

@@ -3,22 +3,23 @@ package com.example.BackendArchitectureLab.Service.Impl;
 import com.example.BackendArchitectureLab.DataAccess.IDiscordGfMessageDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IDiscordGfSessionDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IDiscordSubscriptionDataAccess;
+import com.example.BackendArchitectureLab.Dto.Query.DiscordGfSessionSearchQuery;
+import com.example.BackendArchitectureLab.Dto.Query.DiscordSubscriptionSearchQuery;
 import com.example.BackendArchitectureLab.Entity.DiscordGfMessage;
 import com.example.BackendArchitectureLab.Entity.DiscordGfSession;
 import com.example.BackendArchitectureLab.Entity.DiscordSubscription;
-import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Mapper.DiscordGfMessageMapper;
 import com.example.BackendArchitectureLab.Mapper.DiscordSubscriptionMapper;
 import com.example.BackendArchitectureLab.Mapper.GfSessionMapper;
 import com.example.BackendArchitectureLab.Service.IDiscordManagementService;
+import com.example.BackendArchitectureLab.Util.ChunkedSseStreamHelper;
 import com.example.BackendArchitectureLab.Util.SearchSortPolicy;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Vo.DiscordGfMessageVo;
 import com.example.BackendArchitectureLab.Vo.DiscordGfSessionVo;
 import com.example.BackendArchitectureLab.Vo.DiscordSubscriptionVo;
-import com.example.BackendArchitectureLab.Dto.Query.DiscordGfSessionSearchQuery;
-import com.example.BackendArchitectureLab.Dto.Query.DiscordSubscriptionSearchQuery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -28,9 +29,7 @@ import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
-import reactor.core.scheduler.Schedulers;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,6 +37,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class DiscordManagementService implements IDiscordManagementService {
+
+    private static final int MAX_MESSAGE_PAGE_SIZE = 100;
 
     private static final SearchSortPolicy SEARCH_SESSION_SORT_POLICY = new SearchSortPolicy(
             "id", "version", "guildId", "channelId", "userId", "active", "prompt",
@@ -70,62 +71,15 @@ public class DiscordManagementService implements IDiscordManagementService {
 
     @Override
     public Flux<ServerSentEvent<List<DiscordGfSessionVo>>> streamSessionsChunked(int chunkSize) {
-        final int safeChunkSize = Math.max(10, Math.min(chunkSize, 1000));
-
-        Flux<ServerSentEvent<List<DiscordGfSessionVo>>> dataFlux = Flux.<ServerSentEvent<List<DiscordGfSessionVo>>, Integer>generate(
-                () -> 0,
-                (page, sink) -> {
-                    try {
-                        Page<DiscordGfSessionVo> sessionPage = transactionExecutor.executeReadOnly(() -> {
-                            PageRequest pageRequest = PageRequest.of(page, safeChunkSize, Sort.by(Sort.Direction.ASC, "id"));
-                            return discordGfSessionDataAccess.findAllPaged(pageRequest)
-                                    .map(gfSessionMapper::toVo);
-                        });
-
-                        List<DiscordGfSessionVo> content = sessionPage.getContent();
-                        if (content.isEmpty()) {
-                            sink.complete();
-                            return page;
-                        }
-
-                        sink.next(ServerSentEvent.<List<DiscordGfSessionVo>>builder()
-                                .event("chunk")
-                                .id(String.valueOf(page))
-                                .data(content)
-                                .build());
-
-                        if (sessionPage.isLast()) {
-                            sink.complete();
-                        }
-                        return page + 1;
-                    } catch (Exception ex) {
-                        log.error("Error streaming discord sessions at page {}: {}", page, ex.getMessage(), ex);
-                        sink.error(ex);
-                        return page;
-                    }
-                }
-        ).subscribeOn(Schedulers.boundedElastic());
-
-        ServerSentEvent<List<DiscordGfSessionVo>> completeEvent = ServerSentEvent.<List<DiscordGfSessionVo>>builder()
-                .event("complete")
-                .data(List.of())
-                .build();
-
-        Flux<ServerSentEvent<List<DiscordGfSessionVo>>> heartbeatFlux = Flux.interval(Duration.ofSeconds(15))
-                .map(sequence -> ServerSentEvent.<List<DiscordGfSessionVo>>builder()
-                        .comment("keep-alive")
-                        .build());
-
-        return Flux.merge(Flux.concat(dataFlux, Flux.just(completeEvent)), heartbeatFlux)
-                .takeUntil(event -> "complete".equals(event.event()))
-                .doOnCancel(() -> log.info("Client cancelled discord sessions stream"))
-                .onErrorResume(ex -> {
-                    log.error("Fatal error during discord sessions streaming: {}", ex.getMessage(), ex);
-                    return Flux.just(ServerSentEvent.<List<DiscordGfSessionVo>>builder()
-                            .event("error")
-                            .data(List.of())
-                            .build());
-                });
+        return ChunkedSseStreamHelper.stream(
+                "discord sessions",
+                chunkSize,
+                (page, safeChunkSize) -> transactionExecutor.executeReadOnly(() -> {
+                    PageRequest pageRequest = PageRequest.of(page, safeChunkSize, Sort.by(Sort.Direction.ASC, "id"));
+                    return discordGfSessionDataAccess.findAllPaged(pageRequest)
+                            .map(gfSessionMapper::toVo);
+                })
+        );
     }
 
     @Override
@@ -133,24 +87,30 @@ public class DiscordManagementService implements IDiscordManagementService {
     public DiscordGfSessionVo getSessionById(UUID id) {
         return discordGfSessionDataAccess.findById(id)
                 .map(gfSessionMapper::toVo)
-                .orElseThrow(() -> new AppException("NOT_FOUND", "Discord session not found", 404));
+                .orElseThrow(() -> new ResourceNotFoundException("Discord session not found"));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<DiscordGfMessageVo> getSessionMessages(UUID id) {
+    public PageResult<DiscordGfMessageVo> getSessionMessages(UUID id, int page, int size) {
         if (discordGfSessionDataAccess.findById(id).isEmpty()) {
-            throw new AppException("NOT_FOUND", "Discord session not found", 404);
+            throw new ResourceNotFoundException("Discord session not found");
         }
-        List<DiscordGfMessage> messages = discordGfMessageDataAccess.findMessagesBySessionId(id);
-        return discordGfMessageMapper.toVoList(messages);
+        if (page < 0 || size <= 0 || size > MAX_MESSAGE_PAGE_SIZE) {
+            throw new IllegalArgumentException("Invalid message pagination parameters");
+        }
+        Page<DiscordGfMessage> messagePage = discordGfMessageDataAccess.findMessagesPageBySessionId(
+                id,
+                PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "createdTime"))
+        );
+        return PageResult.of(messagePage, discordGfMessageMapper.toVoList(messagePage.getContent()));
     }
 
     @Override
     @Transactional
     public DiscordGfSessionVo toggleSessionActive(UUID id) {
         DiscordGfSession session = discordGfSessionDataAccess.findById(id)
-                .orElseThrow(() -> new AppException("NOT_FOUND", "Discord session not found", 404));
+                .orElseThrow(() -> new ResourceNotFoundException("Discord session not found"));
         session.setActive(!Boolean.TRUE.equals(session.getActive()));
         DiscordGfSession saved = discordGfSessionDataAccess.save(session);
         return gfSessionMapper.toVo(saved);
@@ -160,7 +120,7 @@ public class DiscordManagementService implements IDiscordManagementService {
     @Transactional
     public void deleteSession(UUID id) {
         DiscordGfSession session = discordGfSessionDataAccess.findById(id)
-                .orElseThrow(() -> new AppException("NOT_FOUND", "Discord session not found", 404));
+                .orElseThrow(() -> new ResourceNotFoundException("Discord session not found"));
         discordGfMessageDataAccess.deleteBySessionId(id);
         discordGfSessionDataAccess.delete(session);
     }
@@ -177,69 +137,22 @@ public class DiscordManagementService implements IDiscordManagementService {
 
     @Override
     public Flux<ServerSentEvent<List<DiscordSubscriptionVo>>> streamSubscriptionsChunked(int chunkSize) {
-        final int safeChunkSize = Math.max(10, Math.min(chunkSize, 1000));
-
-        Flux<ServerSentEvent<List<DiscordSubscriptionVo>>> dataFlux = Flux.<ServerSentEvent<List<DiscordSubscriptionVo>>, Integer>generate(
-                () -> 0,
-                (page, sink) -> {
-                    try {
-                        Page<DiscordSubscriptionVo> subPage = transactionExecutor.executeReadOnly(() -> {
-                            PageRequest pageRequest = PageRequest.of(page, safeChunkSize, Sort.by(Sort.Direction.ASC, "id"));
-                            return discordSubscriptionDataAccess.findAllPaged(pageRequest)
-                                    .map(discordSubscriptionMapper::toVo);
-                        });
-
-                        List<DiscordSubscriptionVo> content = subPage.getContent();
-                        if (content.isEmpty()) {
-                            sink.complete();
-                            return page;
-                        }
-
-                        sink.next(ServerSentEvent.<List<DiscordSubscriptionVo>>builder()
-                                .event("chunk")
-                                .id(String.valueOf(page))
-                                .data(content)
-                                .build());
-
-                        if (subPage.isLast()) {
-                            sink.complete();
-                        }
-                        return page + 1;
-                    } catch (Exception ex) {
-                        log.error("Error streaming discord subscriptions at page {}: {}", page, ex.getMessage(), ex);
-                        sink.error(ex);
-                        return page;
-                    }
-                }
-        ).subscribeOn(Schedulers.boundedElastic());
-
-        ServerSentEvent<List<DiscordSubscriptionVo>> completeEvent = ServerSentEvent.<List<DiscordSubscriptionVo>>builder()
-                .event("complete")
-                .data(List.of())
-                .build();
-
-        Flux<ServerSentEvent<List<DiscordSubscriptionVo>>> heartbeatFlux = Flux.interval(Duration.ofSeconds(15))
-                .map(sequence -> ServerSentEvent.<List<DiscordSubscriptionVo>>builder()
-                        .comment("keep-alive")
-                        .build());
-
-        return Flux.merge(Flux.concat(dataFlux, Flux.just(completeEvent)), heartbeatFlux)
-                .takeUntil(event -> "complete".equals(event.event()))
-                .doOnCancel(() -> log.info("Client cancelled discord subscriptions stream"))
-                .onErrorResume(ex -> {
-                    log.error("Fatal error during discord subscriptions streaming: {}", ex.getMessage(), ex);
-                    return Flux.just(ServerSentEvent.<List<DiscordSubscriptionVo>>builder()
-                            .event("error")
-                            .data(List.of())
-                            .build());
-                });
+        return ChunkedSseStreamHelper.stream(
+                "discord subscriptions",
+                chunkSize,
+                (page, safeChunkSize) -> transactionExecutor.executeReadOnly(() -> {
+                    PageRequest pageRequest = PageRequest.of(page, safeChunkSize, Sort.by(Sort.Direction.ASC, "id"));
+                    return discordSubscriptionDataAccess.findAllPaged(pageRequest)
+                            .map(discordSubscriptionMapper::toVo);
+                })
+        );
     }
 
     @Override
     @Transactional
     public void deleteSubscription(UUID id) {
         DiscordSubscription sub = discordSubscriptionDataAccess.findById(id)
-                .orElseThrow(() -> new AppException("NOT_FOUND", "Discord subscription not found", 404));
+                .orElseThrow(() -> new ResourceNotFoundException("Discord subscription not found"));
         discordSubscriptionDataAccess.delete(sub);
     }
 }

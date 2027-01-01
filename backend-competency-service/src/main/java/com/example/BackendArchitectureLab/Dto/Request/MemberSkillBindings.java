@@ -4,6 +4,7 @@ import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiDto;
 import com.example.BackendArchitectureLab.Annotation.OpenApi.ApiField;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -19,6 +20,7 @@ public class MemberSkillBindings {
     @NotBlank(message = "userId must not be blank")
     private String userId;
 
+    @Size(max = 100, message = "單一成員技能綁定數量不得超過 100 筆")
     @ApiField(description = "成員技能等級清單")
     private @Valid List<@Valid SkillLevelBindingItem> skills;
 }

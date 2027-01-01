@@ -32,6 +32,11 @@ public class UserProjectDataAccessImpl implements IUserProjectDataAccess {
     }
 
     @Override
+    public List<UserProject> saveAll(List<UserProject> userProjects) {
+        return userProjectRepository.saveAll(userProjects);
+    }
+
+    @Override
     @Transactional
     public void deleteByProjectId(UUID projectId) {
         userProjectRepository.deleteByProjectId(projectId);

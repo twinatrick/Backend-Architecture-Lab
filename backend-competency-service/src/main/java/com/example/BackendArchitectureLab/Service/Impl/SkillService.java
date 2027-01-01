@@ -1,7 +1,11 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Vo.CurrentUserSkillVo;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillLevelRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateSkillRequest;
 import com.example.BackendArchitectureLab.Dto.Request.PersonalSkillRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillLevelRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateSkillRequest;
 import com.example.BackendArchitectureLab.Dto.Query.SkillLevelSearchQuery;
 import com.example.BackendArchitectureLab.Dto.Query.SkillSearchQuery;
 import com.example.BackendArchitectureLab.Vo.SkillLevelVo;
@@ -13,6 +17,8 @@ import com.example.BackendArchitectureLab.Entity.Skill;
 import com.example.BackendArchitectureLab.Entity.SkillLevel;
 import com.example.BackendArchitectureLab.Entity.UserProject;
 import com.example.BackendArchitectureLab.Entity.UserSkill;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.ISkillService;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
@@ -27,6 +33,7 @@ import com.example.BackendArchitectureLab.DataAccess.IUserSkillDataAccess;
 import com.example.BackendArchitectureLab.Mapper.SkillMapper;
 import com.example.BackendArchitectureLab.Service.IUserGateway;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
+import com.example.BackendArchitectureLab.Util.UuidParseUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -42,6 +49,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
@@ -91,32 +99,40 @@ public class SkillService implements ISkillService {
     }, evict = {
             @CacheEvict(value = "skills", key = "'all'")
     })
-    public SkillVo addSkill(SkillVo skillVo) {
-        if (skillVo.getUserIds() != null && !skillVo.getUserIds().isEmpty()) {
-            validateUsersExist(skillVo.getUserIds().stream().map(UUID::fromString).toList());
+    public SkillVo addSkill(CreateSkillRequest request) {
+        if (request == null || request.getName() == null || request.getName().isBlank()) {
+            throw new IllegalArgumentException("Name must not be null");
+        }
+        List<UUID> requestedUserIds = request.getUserIds();
+        if (requestedUserIds != null && !requestedUserIds.isEmpty()) {
+            if (requestedUserIds.stream().anyMatch(Objects::isNull)) {
+                throw new IllegalArgumentException("User ID must not be null");
+            }
+            validateUsersExist(requestedUserIds);
         }
         return transactionExecutor.executeWritable(() -> {
-            Skill skill = skillMapper.toEntity(skillVo);
-            if (skill.getId() != null) {
-                throw new IllegalArgumentException("Key must be null");
-            } else if (skill.getName() == null) {
-                throw new IllegalArgumentException("Name must not be null");
-            }
-            Example<Skill> example = Example.of(skill);
-            if (skillDataAccess.exists(example)) {
-                throw new IllegalArgumentException("Name already exists");
+            Skill probe = new Skill();
+            probe.setName(request.getName());
+            if (skillDataAccess.exists(Example.of(probe))) {
+                throw ResourceConflictException.duplicateName("Name already exists");
             }
 
+            Skill skill = new Skill();
+            skill.setName(request.getName());
+            skill.setDescription(request.getDescription());
             Skill savedSkill = skillDataAccess.save(skill);
 
-            if (skillVo.getUserIds() != null && !skillVo.getUserIds().isEmpty()) {
-                bindUsersToSkill(savedSkill.getId(), skillVo.getUserIds(), skillVo.getSkillLevelId());
+            if (requestedUserIds != null && !requestedUserIds.isEmpty()) {
+                bindUsersToSkill(savedSkill.getId(), requestedUserIds, request.getSkillLevelId());
+                for (UUID userId : new LinkedHashSet<>(requestedUserIds)) {
+                    evictCurrentUserSkills(userId);
+                }
             }
 
             SkillVo result = skillMapper.toVo(savedSkill);
-            if (skillVo.getUserIds() != null && !skillVo.getUserIds().isEmpty()) {
-                result.setUserIds(skillVo.getUserIds());
-                result.setSkillLevelId(skillVo.getSkillLevelId());
+            if (requestedUserIds != null && !requestedUserIds.isEmpty()) {
+                result.setUserIds(requestedUserIds.stream().map(UUID::toString).toList());
+                result.setSkillLevelId(request.getSkillLevelId() == null ? null : request.getSkillLevelId().toString());
             }
             return result;
         });
@@ -124,53 +140,69 @@ public class SkillService implements ISkillService {
 
     @Override
     @Caching(evict = {
-            @CacheEvict(value = "skills", key = "#skillVo.id"),
+            @CacheEvict(value = "skills", key = "#id"),
             @CacheEvict(value = "skills", key = "'all'")
     })
-    public void updateSkill(SkillVo skillVo) {
-        if (skillVo.getUserIds() != null && !skillVo.getUserIds().isEmpty()) {
-            validateUsersExist(skillVo.getUserIds().stream().map(UUID::fromString).toList());
+    public void updateSkill(UUID id, UpdateSkillRequest request) {
+        if (id == null) {
+            throw new IllegalArgumentException("Key must not be null");
+        }
+        if (request == null || request.getName() == null || request.getName().isBlank()) {
+            throw new IllegalArgumentException("Name must not be null");
+        }
+        List<UUID> requestedUserIds = request.getUserIds();
+        if (requestedUserIds != null && !requestedUserIds.isEmpty()) {
+            if (requestedUserIds.stream().anyMatch(Objects::isNull)) {
+                throw new IllegalArgumentException("User ID must not be null");
+            }
+            validateUsersExist(requestedUserIds);
         }
         transactionExecutor.runWritable(() -> {
-            Skill skill = skillMapper.toEntity(skillVo);
-            if (skill.getId() == null) {
-                throw new IllegalArgumentException("Key must not be null");
-            } else if (skill.getName() == null) {
-                throw new IllegalArgumentException("Name must not be null");
-            }
+            Skill skill = skillDataAccess.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
+            skill.setName(request.getName());
+            skill.setDescription(request.getDescription());
             skillDataAccess.save(skill);
 
-            if (skillVo.getUserIds() != null) {
-                List<UserSkill> existingBindings = userSkillDataAccess.findBySkillId(skill.getId());
-                existingBindings.forEach(userSkill ->
-                    userSkillDataAccess.deleteByUserIdAndSkillId(userSkill.getUserId(), skill.getId())
-                );
+            if (requestedUserIds != null) {
+                Set<UUID> affectedUsers = new LinkedHashSet<>();
+                List<UserSkill> existingBindings = userSkillDataAccess.findBySkillId(id);
+                for (UserSkill userSkill : existingBindings) {
+                    if (userSkill.getUserId() != null) {
+                        affectedUsers.add(userSkill.getUserId());
+                    }
+                    userSkillDataAccess.deleteByUserIdAndSkillId(userSkill.getUserId(), id);
+                }
 
-                if (!skillVo.getUserIds().isEmpty()) {
-                    bindUsersToSkill(skill.getId(), skillVo.getUserIds(), skillVo.getSkillLevelId());
+                if (!requestedUserIds.isEmpty()) {
+                    bindUsersToSkill(id, requestedUserIds, request.getSkillLevelId());
+                    affectedUsers.addAll(requestedUserIds);
+                }
+
+                for (UUID userId : affectedUsers) {
+                    evictCurrentUserSkills(userId);
                 }
             }
         });
     }
-    
+
     /**
      * 綁定多個使用者到技能
-     * 
+     *
      * @param skillId 技能 ID
      * @param userIds 使用者 ID 列表
      * @param skillLevelId 技能等級 ID（可選）
      */
-    private void bindUsersToSkill(UUID skillId, List<String> userIds, String skillLevelId) {
+    private void bindUsersToSkill(UUID skillId, List<UUID> userIds, UUID skillLevelId) {
         Skill skill = skillDataAccess.findById(skillId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
-        
+                .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
+
         // 取得技能等級（如果提供）
         SkillLevel skillLevel = null;
-        if (skillLevelId != null && !skillLevelId.isBlank()) {
-            UUID levelId = UUID.fromString(skillLevelId);
-            skillLevel = skillLevelDataAccess.findById(levelId)
-                    .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
-            
+        if (skillLevelId != null) {
+            skillLevel = skillLevelDataAccess.findById(skillLevelId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
+
             // 驗證技能等級是否屬於該技能
             if (!skillLevel.getSkill().getId().equals(skillId)) {
                 throw new IllegalArgumentException("Skill level does not belong to this skill");
@@ -182,10 +214,8 @@ public class SkillService implements ISkillService {
                 skillLevel = levels.getFirst();
             }
         }
-        
-        Set<UUID> targetUserIds = userIds.stream()
-                .map(UUID::fromString)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        Set<UUID> targetUserIds = new LinkedHashSet<>(userIds);
 
         // 綁定每個使用者
         for (UUID userId : targetUserIds) {
@@ -212,77 +242,66 @@ public class SkillService implements ISkillService {
         }
         for (UUID userId : userIds) {
             if (!userGateway.existsUserById(userId)) {
-                throw new IllegalArgumentException("User not found");
+                throw new ResourceNotFoundException("User not found");
             }
         }
     }
 
     @Override
-    public List<SkillVo> getSkill() {
-        return cacheExecutor.executeCacheableList("skills", "all", () ->
-                skillDataAccess.findAll().stream().map(skillMapper::toVo).toList()
-        );
-    }
-
-    @Override
     @Transactional
-    @CacheEvict(value = "skillLevels", key = "#skillLevelVo.skillId")
-    public SkillLevelVo addSkillLevel(SkillLevelVo skillLevelVo) {
-        if (skillLevelVo.getId() != null && !skillLevelVo.getId().isBlank()) {
-            throw new IllegalArgumentException("Key must be null");
-        }
-        UUID skillId = mapUuid(skillLevelVo.getSkillId());
-        if (skillId == null) {
+    public SkillLevelVo addSkillLevel(CreateSkillLevelRequest request) {
+        if (request == null || request.getSkillId() == null) {
             throw new IllegalArgumentException("Skill key must not be null");
         }
-        validateLevelInput(skillLevelVo);
+        UUID skillId = request.getSkillId();
+        validateLevelInput(request.getLevelValue(), request.getTitle());
 
         Skill skill = skillDataAccess.findById(skillId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
-        if (skillLevelDataAccess.existsBySkillIdAndLevelValue(skillId, skillLevelVo.getLevelValue())) {
-            throw new IllegalArgumentException("Skill level value already exists");
+                .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
+        if (skillLevelDataAccess.existsBySkillIdAndLevelValue(skillId, request.getLevelValue())) {
+            throw new ResourceConflictException("Skill level value already exists");
         }
-
 
         SkillLevel skillLevel = new SkillLevel();
         skillLevel.setSkill(skill);
-        skillLevel.setLevelValue(skillLevelVo.getLevelValue());
-        skillLevel.setTitle(skillLevelVo.getTitle());
-        skillLevel.setDescription(skillLevelVo.getDescription());
+        skillLevel.setLevelValue(request.getLevelValue());
+        skillLevel.setTitle(request.getTitle());
+        skillLevel.setDescription(request.getDescription());
         skillLevel.setUserSkills(new ArrayList<>());
         SkillLevelVo result = mapSkillLevelVo(skillLevelDataAccess.save(skillLevel));
+        cacheExecutor.evict("skillLevels", skillId.toString());
         evictSkillsLevelSearchCache();
         return result;
     }
 
     @Override
     @Transactional
-    @Caching(evict = {
-            @CacheEvict(value = "skillLevels", key = "#skillLevelVo.skillId"),
-            @CacheEvict(value = "skillLevels", key = "#skillLevelVo.id")
-    })
-    public void updateSkillLevel(SkillLevelVo skillLevelVo) {
-        UUID skillLevelId = mapUuid(skillLevelVo.getId());
+    public void updateSkillLevel(UUID skillLevelId, UpdateSkillLevelRequest request) {
         if (skillLevelId == null) {
             throw new IllegalArgumentException("Key must not be null");
         }
-        validateLevelInput(skillLevelVo);
+        if (request == null) {
+            throw new IllegalArgumentException("Level value must be greater than 0");
+        }
+        validateLevelInput(request.getLevelValue(), request.getTitle());
 
         SkillLevel skillLevel = skillLevelDataAccess.findById(skillLevelId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
 
-        List<SkillLevel> existingLevels = skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(skillLevel.getSkill().getId());
+        UUID parentSkillId = skillLevel.getSkill().getId();
+        List<SkillLevel> existingLevels = skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(parentSkillId);
         boolean levelValueUsed = existingLevels.stream().anyMatch(item ->
-                !item.getId().equals(skillLevel.getId()) && item.getLevelValue().equals(skillLevelVo.getLevelValue())
+                !item.getId().equals(skillLevel.getId()) && item.getLevelValue().equals(request.getLevelValue())
         );
         if (levelValueUsed) {
-            throw new IllegalArgumentException("Skill level value already exists");
+            throw new ResourceConflictException("Skill level value already exists");
         }
 
-        skillLevel.setLevelValue(skillLevelVo.getLevelValue());
-        skillLevel.setTitle(skillLevelVo.getTitle());
-        skillLevel.setDescription(skillLevelVo.getDescription());
+        skillLevel.setLevelValue(request.getLevelValue());
+        skillLevel.setTitle(request.getTitle());
+        skillLevel.setDescription(request.getDescription());
         skillLevelDataAccess.save(skillLevel);
+        cacheExecutor.evict("skillLevels", parentSkillId.toString(), skillLevelId, skillLevelId.toString());
         evictSkillsLevelSearchCache();
     }
 
@@ -294,7 +313,7 @@ public class SkillService implements ISkillService {
                 throw new IllegalArgumentException("Skill key must not be null");
             }
             if (skillDataAccess.findById(skillUuid).isEmpty()) {
-                throw new IllegalArgumentException("Skill not found");
+                throw new ResourceNotFoundException("Skill not found");
             }
             return skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(skillUuid)
                     .stream()
@@ -312,21 +331,24 @@ public class SkillService implements ISkillService {
         }
         if (userSkillDataAccess.existsBySkillLevelId(skillLevelUuid)
                 || projectSkillDataAccess.existsBySkillLevelId(skillLevelUuid)) {
-            throw new IllegalArgumentException("Skill level is already in use");
+            throw new ResourceConflictException("Skill level is already in use");
         }
         SkillLevel skillLevel = skillLevelDataAccess.findById(skillLevelUuid)
-                .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
         String skillId = skillLevel.getSkill().getId().toString();
         skillLevelDataAccess.delete(skillLevel);
         Cache cache = cacheManager.getCache("skillLevels");
         if (cache != null) {
             cache.evict(skillId);
+            cache.evict(skillLevelUuid);
             cache.evict(skillLevelId);
         }
+        cacheExecutor.evict("skillLevels", skillId, skillLevelUuid, skillLevelId);
         Cache skillsCache = cacheManager.getCache("skills");
         if (skillsCache != null) {
             skillsCache.evict("all");
         }
+        cacheExecutor.evict("skills", "all");
         evictSkillsLevelSearchCache();
     }
 
@@ -342,13 +364,13 @@ public class SkillService implements ISkillService {
         validateUsersExist(List.of(userUuid));
         transactionExecutor.runWritable(() -> {
             Skill skill = skillDataAccess.findById(skillUuid)
-                    .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
             SkillLevel skillLevel = skillLevelDataAccess.findById(skillLevelUuid)
-                    .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
             validateSkillLevelBelongsToSkill(skillLevel, skill);
 
             if (userSkillDataAccess.existsByUserIdAndSkillId(userUuid, skillUuid)) {
-                throw new IllegalArgumentException("Skill already bind to user");
+                throw new ResourceConflictException("Skill already bind to user");
             }
 
             Map<UUID, UUID> target = new LinkedHashMap<>();
@@ -398,9 +420,9 @@ public class SkillService implements ISkillService {
                 UserSkill newBinding = new UserSkill();
                 newBinding.setUserId(userId);
                 newBinding.setSkill(skillDataAccess.findById(targetSkillId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill not found")));
+                        .orElseThrow(() -> new ResourceNotFoundException("Skill not found")));
                 newBinding.setSkillLevel(skillLevelDataAccess.findById(targetLevelId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill level not found")));
+                        .orElseThrow(() -> new ResourceNotFoundException("Skill level not found")));
                 userSkillDataAccess.save(newBinding);
                 continue;
             }
@@ -410,7 +432,7 @@ public class SkillService implements ISkillService {
                     : existingBinding.getSkillLevel().getId();
             if (!Objects.equals(existingLevelId, targetLevelId)) {
                 SkillLevel level = skillLevelDataAccess.findById(targetLevelId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                        .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
                 existingBinding.setSkillLevel(level);
                 userSkillDataAccess.save(existingBinding);
             }
@@ -429,15 +451,15 @@ public class SkillService implements ISkillService {
         }
 
         Project project = projectDataAccess.findById(projectUuid)
-                .orElseThrow(() -> new IllegalArgumentException("Project not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
         Skill skill = skillDataAccess.findById(skillUuid)
-                .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
         SkillLevel skillLevel = skillLevelDataAccess.findById(skillLevelUuid)
-                .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
         validateSkillLevelBelongsToSkill(skillLevel, skill);
 
         if (projectSkillDataAccess.existsByProjectIdAndSkillId(projectUuid, skillUuid)) {
-            throw new IllegalArgumentException("Skill already bind to project");
+            throw new ResourceConflictException("Skill already bind to project");
         }
 
         Map<UUID, UUID> target = new LinkedHashMap<>();
@@ -463,7 +485,7 @@ public class SkillService implements ISkillService {
         }
 
         Project project = projectDataAccess.findById(projectId)
-                .orElseThrow(() -> new IllegalArgumentException("Project not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
 
         Map<UUID, UUID> targetMap = normalizeSkillLevelMapping(skillLevelMapping);
         validateSkillLevelMapping(targetMap);
@@ -489,9 +511,9 @@ public class SkillService implements ISkillService {
                 ProjectSkill newBinding = new ProjectSkill();
                 newBinding.setProject(project);
                 newBinding.setSkill(skillDataAccess.findById(targetSkillId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill not found")));
+                        .orElseThrow(() -> new ResourceNotFoundException("Skill not found")));
                 newBinding.setSkillLevel(skillLevelDataAccess.findById(targetLevelId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill level not found")));
+                        .orElseThrow(() -> new ResourceNotFoundException("Skill level not found")));
                 projectSkillDataAccess.save(newBinding);
                 continue;
             }
@@ -501,7 +523,7 @@ public class SkillService implements ISkillService {
                     : existingBinding.getSkillLevel().getId();
             if (!Objects.equals(existingLevelId, targetLevelId)) {
                 SkillLevel level = skillLevelDataAccess.findById(targetLevelId)
-                        .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                        .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
                 existingBinding.setSkillLevel(level);
                 projectSkillDataAccess.save(existingBinding);
             }
@@ -511,24 +533,44 @@ public class SkillService implements ISkillService {
     @Transactional
     @Override
     @Caching(evict = {
-        @CacheEvict(value = "skills", key = "#skillVo.id"),
-        @CacheEvict(value = "skills", key = "'all'"),
-        @CacheEvict(value = "skillLevels", key = "#skillVo.id")
+        @CacheEvict(value = "skills", key = "#skillId"),
+        @CacheEvict(value = "skills", key = "'all'")
     })
-    public void deleteSkill(SkillVo skillVo) {
-        Skill skill = skillMapper.toEntity(skillVo);
-        if (skill.getId() == null) {
+    public void deleteSkill(UUID skillId) {
+        if (skillId == null) {
             throw new IllegalArgumentException("Key must not be null");
         }
-        UUID skillId = skill.getId();
         if (skillDataAccess.findById(skillId).isEmpty()) {
-            throw new IllegalArgumentException("Skill not found");
+            throw new ResourceNotFoundException("Skill not found");
         }
+
+        List<SkillLevel> existingLevels = skillLevelDataAccess.findBySkillIdOrderByLevelValueAsc(skillId);
+        List<UserSkill> existingUserBindings = userSkillDataAccess.findBySkillId(skillId);
 
         projectSkillDataAccess.deleteBySkillId(skillId);
         userSkillDataAccess.deleteBySkillId(skillId);
         skillLevelDataAccess.deleteBySkillId(skillId);
         skillDataAccess.deleteById(skillId);
+
+        cacheExecutor.evict("skillLevels", skillId, skillId.toString());
+        if (existingLevels != null) {
+            for (SkillLevel level : existingLevels) {
+                if (level.getId() != null) {
+                    cacheExecutor.evict("skillLevels", level.getId(), level.getId().toString());
+                }
+            }
+        }
+        if (existingUserBindings != null) {
+            Set<UUID> affectedUsers = new LinkedHashSet<>();
+            for (UserSkill binding : existingUserBindings) {
+                if (binding.getUserId() != null) {
+                    affectedUsers.add(binding.getUserId());
+                }
+            }
+            for (UUID userId : affectedUsers) {
+                evictCurrentUserSkills(userId);
+            }
+        }
         evictSkillsLevelSearchCache();
     }
 
@@ -536,7 +578,7 @@ public class SkillService implements ISkillService {
     public SkillVo getSkillById(UUID id) {
         return cacheExecutor.executeCacheable("skills", id, () -> {
             Skill skill = skillDataAccess.findById(id)
-                    .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
             return skillMapper.toVo(skill);
         });
     }
@@ -550,7 +592,7 @@ public class SkillService implements ISkillService {
     public SkillLevelVo getSkillLevelById(UUID id) {
         return cacheExecutor.executeCacheable("skillLevels", id, () -> {
             SkillLevel skillLevel = skillLevelDataAccess.findById(id)
-                    .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
             return mapSkillLevelVo(skillLevel);
         });
     }
@@ -862,11 +904,11 @@ public class SkillService implements ISkillService {
         return vo;
     }
 
-    private void validateLevelInput(SkillLevelVo skillLevelVo) {
-        if (skillLevelVo.getLevelValue() == null || skillLevelVo.getLevelValue() < 1) {
+    private void validateLevelInput(Integer levelValue, String title) {
+        if (levelValue == null || levelValue < 1) {
             throw new IllegalArgumentException("Level value must be greater than 0");
         }
-        if (skillLevelVo.getTitle() == null || skillLevelVo.getTitle().isBlank()) {
+        if (title == null || title.isBlank()) {
             throw new IllegalArgumentException("Title must not be null");
         }
     }
@@ -878,7 +920,7 @@ public class SkillService implements ISkillService {
     }
 
     private UUID mapUuid(String id) {
-        return id == null || id.isBlank() ? null : UUID.fromString(id);
+        return UuidParseUtil.parseNonBlank(id);
     }
 
     private Map<UUID, UUID> normalizeSkillLevelMapping(Map<UUID, UUID> skillLevelMapping) {
@@ -898,9 +940,9 @@ public class SkillService implements ISkillService {
     private void validateSkillLevelMapping(Map<UUID, UUID> targetMap) {
         for (Map.Entry<UUID, UUID> entry : targetMap.entrySet()) {
             Skill skill = skillDataAccess.findById(entry.getKey())
-                    .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
             SkillLevel skillLevel = skillLevelDataAccess.findById(entry.getValue())
-                    .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
             validateSkillLevelBelongsToSkill(skillLevel, skill);
         }
     }
@@ -919,7 +961,7 @@ public class SkillService implements ISkillService {
         existingSkill.setName(request.getName());
         Example<Skill> example = Example.of(existingSkill);
         if (skillDataAccess.exists(example)) {
-            throw new IllegalArgumentException("Name already exists");
+            throw ResourceConflictException.duplicateName("Name already exists");
         }
         
         // 建立技能
@@ -937,7 +979,7 @@ public class SkillService implements ISkillService {
         if (request.getSkillLevelId() != null && !request.getSkillLevelId().trim().isEmpty()) {
             UUID skillLevelId = UUID.fromString(request.getSkillLevelId());
             SkillLevel skillLevel = skillLevelDataAccess.findById(skillLevelId)
-                    .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
 
             if (!skillLevel.getSkill().getId().equals(savedSkill.getId())) {
                 throw new IllegalArgumentException("Skill level does not belong to skill");
@@ -976,15 +1018,15 @@ public class SkillService implements ISkillService {
         
         // 查找技能
         Skill skill = skillDataAccess.findById(skillId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
         
         // 驗證是否為擁有者（檢查是否有綁定關係）
         if (!userSkillDataAccess.existsByUserIdAndSkillId(userId, skillId)) {
-            throw new IllegalArgumentException("You are not the owner of this skill");
+            throw new AccessDeniedException("You are not the owner of this skill");
         }
 
         if (!canEditContent(skill.getCreatedBy(), userId)) {
-            throw new IllegalArgumentException("Skill assigned by admin is read-only");
+            throw new AccessDeniedException("Skill assigned by admin is read-only");
         }
         
         // 更新技能資訊
@@ -996,7 +1038,7 @@ public class SkillService implements ISkillService {
         if (request.getSkillLevelId() != null && !request.getSkillLevelId().trim().isEmpty()) {
             UUID skillLevelId = UUID.fromString(request.getSkillLevelId());
             SkillLevel skillLevel = skillLevelDataAccess.findById(skillLevelId)
-                    .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
             
             // 驗證技能等級屬於該技能
             if (!skillLevel.getSkill().getId().equals(skillId)) {
@@ -1023,18 +1065,18 @@ public class SkillService implements ISkillService {
         }
 
         Skill skill = skillDataAccess.findById(skillId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
         if (!userSkillDataAccess.existsByUserIdAndSkillId(userId, skillId)) {
-            throw new IllegalArgumentException("Skill is not bind to current user");
+            throw new ResourceNotFoundException("Skill is not bind to current user");
         }
 
         SkillLevel skillLevel = skillLevelDataAccess.findById(skillLevelId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill level not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill level not found"));
         validateSkillLevelBelongsToSkill(skillLevel, skill);
 
         List<UserSkill> userSkills = userSkillDataAccess.findByUserIdAndSkillId(userId, skillId);
         if (userSkills.isEmpty()) {
-            throw new IllegalArgumentException("Skill is not bind to current user");
+            throw new ResourceNotFoundException("Skill is not bind to current user");
         }
 
         UserSkill userSkill = userSkills.getFirst();
@@ -1054,11 +1096,11 @@ public class SkillService implements ISkillService {
         
         // 查找技能
         Skill skill = skillDataAccess.findById(skillId)
-                .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
         
         // 驗證是否為擁有者
         if (!userSkillDataAccess.existsByUserIdAndSkillId(userId, skillId)) {
-            throw new IllegalArgumentException("You are not the owner of this skill");
+            throw new AccessDeniedException("You are not the owner of this skill");
         }
 
         // 刪除當前使用者與技能的綁定

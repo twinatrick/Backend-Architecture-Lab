@@ -24,4 +24,8 @@ public class AudioRecognizeVo {
     @ApiField(description = "音訊檔案存取網址", example = "https://example.com/audio/sample.wav")
     @JsonProperty("audio_url")
     private String audioUrl;
+    @ApiField(description = "實際執行辨識的引擎名稱", example = "whisper")
+    private String engineUsed;
+    @ApiField(description = "是否經由備援引擎降級完成", example = "false")
+    private Boolean degraded;
 }

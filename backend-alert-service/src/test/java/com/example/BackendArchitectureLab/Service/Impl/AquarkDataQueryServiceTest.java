@@ -125,19 +125,6 @@ class AquarkDataQueryServiceTest {
     }
 
     @Test
-    void testGetAquarkData_ReturnsMappedVos() {
-        AquarkData data = buildAquarkData(UUID.randomUUID(), "S1", baseDate, 12f, 50f, 24f, 1f, 2f, true);
-        when(aquarkDataDataAccess.findAll()).thenReturn(List.of(data));
-
-        List<AquarkDataRaw> result = aquarkDataQueryService.getAquarkData();
-
-        assertEquals(1, result.size());
-        assertEquals("S1", result.get(0).getStation_id());
-        assertEquals(data.getId().toString(), result.get(0).getId());
-        verify(aquarkDataDataAccess, times(1)).findAll();
-    }
-
-    @Test
     void testGetAquarkDataWithFilter_EmptyListRejectedBeforeQuery() {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> aquarkDataQueryService.getAquarkDataWithFilter(List.of()));
@@ -174,12 +161,38 @@ class AquarkDataQueryServiceTest {
     }
 
     @Test
-    void testGetColumnNameList_IncludesKeyFields() {
+    void testGetColumnNameList_ExposesOnlyBusinessWhitelistWithoutInternalAuditFields() {
         List<String> columns = aquarkDataQueryService.getColumnNameList();
 
-        assertTrue(columns.contains("id"));
         assertTrue(columns.contains("station_id"));
         assertTrue(columns.contains("CSQ"));
+        assertTrue(columns.contains("trans_time"));
+        assertTrue(columns.contains("waterSpeedAquark"));
+        assertFalse(columns.contains("id"));
+        assertFalse(columns.contains("createdBy"));
+        assertFalse(columns.contains("updatedBy"));
+        assertFalse(columns.contains("createdTime"));
+        assertFalse(columns.contains("updatedTime"));
+    }
+
+    @Test
+    void testFiltersWhitelist_RejectsUnknownOrInternalFieldsBeforeDataAccess() {
+        CriteriaApiFilter internalFilter = new CriteriaApiFilter();
+        internalFilter.setColumnName("createdBy");
+        internalFilter.setEqual(true);
+        internalFilter.setStringValue("admin");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> aquarkDataQueryService.getAquarkDataWithFilter(List.of(internalFilter)));
+
+        AquarkDataSearchQuery badQuery = new AquarkDataSearchQuery();
+        CriteriaApiFilter unknownFilter = new CriteriaApiFilter();
+        unknownFilter.setColumnName("password_hash");
+        badQuery.setFilters(List.of(unknownFilter));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> aquarkDataQueryService.searchAquarkData(badQuery));
+        verifyNoInteractions(aquarkDataDataAccess);
     }
 
     @Test

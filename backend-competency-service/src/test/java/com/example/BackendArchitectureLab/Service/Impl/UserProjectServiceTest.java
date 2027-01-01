@@ -4,6 +4,7 @@ import com.example.BackendArchitectureLab.DataAccess.IProjectDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IUserProjectDataAccess;
 import com.example.BackendArchitectureLab.Entity.Project;
 import com.example.BackendArchitectureLab.Entity.UserProject;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Service.IUserGateway;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,7 +107,7 @@ class UserProjectServiceTest {
         when(userGateway.existsUserById(userId)).thenReturn(false);
 
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> userProjectService.rebindUserProjects(userId, List.of(projectId1)));
         assertEquals("User not found", exception.getMessage());
         verify(userProjectDataAccess, never()).save(any());
@@ -136,7 +137,7 @@ class UserProjectServiceTest {
         when(projectDataAccess.findById(projectId1)).thenReturn(Optional.empty());
 
         // Act & Assert
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> userProjectService.rebindUserProjects(userId, List.of(projectId1)));
         assertEquals("Project not found", exception.getMessage());
     }

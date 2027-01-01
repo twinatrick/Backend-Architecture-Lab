@@ -13,13 +13,6 @@ import java.util.List;
 
 public interface IAquarkDataQueryService {
     /**
-     * 查詢全部 Aquark 資料。
-     *
-     * @return 全部資料的 Vo 清單
-     */
-    List<AquarkDataRaw> getAquarkData();
-
-    /**
      * 串流取得 Aquark 水情資料（分塊 SSE）。
      *
      * @param chunkSize 每個區塊的筆數大小 (10~1000)

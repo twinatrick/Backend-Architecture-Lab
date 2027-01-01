@@ -1,5 +1,6 @@
 package com.example.BackendArchitectureLab.Feign;
 
+import com.example.BackendArchitectureLab.Config.AiSidecarFeignConfig;
 import com.example.BackendArchitectureLab.Dto.Request.ChatRequest;
 import com.example.BackendArchitectureLab.Vo.ChatResponseVo;
 import com.example.BackendArchitectureLab.Vo.SttResponseVo;
@@ -12,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 
-@FeignClient(name = "ai-py-service")
+@FeignClient(name = "ai-py-service", url = "${ai.py.service.url:}", configuration = AiSidecarFeignConfig.class)
 public interface AiPyServiceFeignClient {
 
     @PostMapping("/stt")

@@ -1,6 +1,8 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceConflictException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Security.CustomUserDetails;
 import com.example.BackendArchitectureLab.Service.IAuthService;
 import com.example.BackendArchitectureLab.Service.IRoleService;
@@ -17,6 +19,8 @@ import com.example.BackendArchitectureLab.Entity.UserRole;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Vo.FunctionVo;
 import com.example.BackendArchitectureLab.Vo.RoleVo;
+import com.example.BackendArchitectureLab.Dto.Request.CreateRoleRequest;
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserRequest;
 import com.example.BackendArchitectureLab.Dto.Request.LoginRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SignupRequest;
 import com.example.BackendArchitectureLab.Dto.Request.SuperUserRequest;
@@ -77,7 +81,7 @@ public class AuthService implements IAuthService {
     private UserVo loadUserInfoByEmail(String email) {
         Supplier<UserVo> loader = () -> {
             User user = userDataAccess.findByEmailWithRoles(email).orElseThrow(
-                    () -> new IllegalArgumentException("User not found")
+                    () -> new ResourceNotFoundException("User not found")
             );
             enrichUserRoleFunctions(user);
             UserVo userVo = userMapper.toVoWithPermissions(user);
@@ -139,14 +143,14 @@ public class AuthService implements IAuthService {
     public UserVo signup(SignupRequest request) {
         List<UserVo> existingUsers = userService.getUserByEmail(request.getEmail());
         if (!existingUsers.isEmpty()) {
-            throw new AppException("VALIDATION_ERROR", "User already exists", 400);
+            throw new ResourceConflictException("User already exists");
         }
 
-        UserVo userVo = new UserVo();
-        userVo.setEmail(request.getEmail());
-        userVo.setPassword(request.getPassword());
-        userVo.setName(request.getEmail());
-        UserVo savedUser = userService.createUser(userVo);
+        CreateUserRequest createUserRequest = new CreateUserRequest();
+        createUserRequest.setEmail(request.getEmail());
+        createUserRequest.setPassword(request.getPassword());
+        createUserRequest.setName(request.getEmail());
+        UserVo savedUser = userService.createUser(createUserRequest);
 
         List<RoleVo> roles = roleService.getRole();
         RoleVo defaultRole = roles.stream()
@@ -168,20 +172,20 @@ public class AuthService implements IAuthService {
         String email = (request.getEmail() == null || request.getEmail().isBlank()) ? "admin" : request.getEmail();
         List<UserVo> existingUsers = userService.getUserByEmail(email);
         if (!existingUsers.isEmpty()) {
-            throw new AppException("VALIDATION_ERROR", "User already exists", 400);
+            throw new ResourceConflictException("User already exists");
         }
 
-        UserVo userVo = new UserVo();
-        userVo.setEmail(email);
-        userVo.setPassword("admin");
-        userVo.setName(email);
-        UserVo savedUser = userService.createUser(userVo);
+        CreateUserRequest createUserRequest = new CreateUserRequest();
+        createUserRequest.setEmail(email);
+        createUserRequest.setPassword("admin");
+        createUserRequest.setName(email);
+        UserVo savedUser = userService.createUser(createUserRequest);
 
         RoleVo adminRole = roleService.getRoleByName("admin");
         if (adminRole == null) {
-            RoleVo role = new RoleVo();
-            role.setName("admin");
-            adminRole = roleService.addRole(role);
+            CreateRoleRequest createRoleRequest = new CreateRoleRequest();
+            createRoleRequest.setName("admin");
+            adminRole = roleService.addRole(createRoleRequest);
         }
         roleService.userBindRole(String.valueOf(savedUser.getId()), List.of(String.valueOf(adminRole.getId())));
         return savedUser;
@@ -210,7 +214,7 @@ public class AuthService implements IAuthService {
     private String getCurrentUserEmail() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || auth.getPrincipal() == null) {
-            throw new IllegalArgumentException("User not authenticated");
+            throw new AppException("AUTH_ERROR", "User not authenticated", 401);
         }
         return auth.getName();
     }

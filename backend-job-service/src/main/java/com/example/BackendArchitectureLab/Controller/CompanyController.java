@@ -67,10 +67,9 @@ public class CompanyController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "更新公司", description = "更新公司資訊。")
     public ResponseType<CompanyVo> updateCompany(
-            @ApiPath(description = "公司唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") String id,
+            @ApiPath(description = "公司唯一識別碼", example = "4e28569a-055e-459e-acd7-d76f014fd801", format = "uuid") UUID id,
             @ApiBody(description = "更新公司請求") UpdateCompanyRequest request) {
-        request.setId(UUID.fromString(id));
-        return ResponseType.Success(companyService.updateCompany(request), "公司更新成功");
+        return ResponseType.Success(companyService.updateCompany(id, request), "公司更新成功");
     }
 
     @PostMapping("/search")

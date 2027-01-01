@@ -1,5 +1,8 @@
 package com.example.BackendArchitectureLab.Controller;
 
+import com.example.BackendArchitectureLab.Dto.Request.CreateBotConfigRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateBotConfigRequest;
+
 import com.example.BackendArchitectureLab.Service.IBotConfigService;
 import com.example.BackendArchitectureLab.Service.IExternalPlatformStatusService;
 import com.example.BackendArchitectureLab.Vo.BotConfigVo;
@@ -103,13 +106,14 @@ class ConfigControllerTest {
     @DisplayName("create 應建立並回傳 BotConfigVo")
     void create_ShouldReturnVo() {
         BotConfigVo vo = new BotConfigVo();
-        when(botConfigService.create(vo)).thenReturn(vo);
+        CreateBotConfigRequest request = new CreateBotConfigRequest("LINE", "key", "value", null);
+        when(botConfigService.create(request)).thenReturn(vo);
 
-        ResponseType<BotConfigVo> response = controller.create(vo);
+        ResponseType<BotConfigVo> response = controller.create(request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
-        verify(botConfigService).create(vo);
+        verify(botConfigService).create(request);
     }
 
     @Test
@@ -117,13 +121,14 @@ class ConfigControllerTest {
     void update_ShouldReturnVo() {
         UUID id = UUID.randomUUID();
         BotConfigVo vo = new BotConfigVo();
-        when(botConfigService.update(id, vo)).thenReturn(vo);
+        UpdateBotConfigRequest request = new UpdateBotConfigRequest("LINE", "key", "value", null);
+        when(botConfigService.update(id, request)).thenReturn(vo);
 
-        ResponseType<BotConfigVo> response = controller.update(id, vo);
+        ResponseType<BotConfigVo> response = controller.update(id, request);
 
         assertNotNull(response);
         assertEquals(200, response.getCode());
-        verify(botConfigService).update(id, vo);
+        verify(botConfigService).update(id, request);
     }
 
     @Test

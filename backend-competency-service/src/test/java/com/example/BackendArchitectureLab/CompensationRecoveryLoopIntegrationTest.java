@@ -5,11 +5,13 @@ import com.example.BackendArchitectureLab.Entity.CompensationEventLog;
 import com.example.BackendArchitectureLab.Repository.CompensationEventLogRepository;
 import com.example.BackendArchitectureLab.Service.CompensationEventProcessor;
 import com.example.BackendArchitectureLab.Service.ICompensationRestoreService;
+import com.example.BackendArchitectureLab.Service.IOperationalIncidentOutboxService;
 import com.example.BackendArchitectureLab.Service.Impl.CompensationExecutionService;
 import com.example.BackendArchitectureLab.Service.Impl.CompensationPayloadService;
 import com.example.BackendArchitectureLab.Service.Impl.CompensationStateService;
 import com.example.BackendArchitectureLab.Service.Strategy.ProjectMemberSkillsRebindCompensationStrategy;
 import com.example.BackendArchitectureLab.Timer.CompensationLeaseReclaimer;
+import com.example.BackendArchitectureLab.Util.TransactionExecutor;
 import com.example.BackendArchitectureLab.Vo.CompensationRestoreResultVo;
 import com.example.BackendArchitectureLab.Event.CompensationAction;
 import com.example.BackendArchitectureLab.Event.CompensationEvent;
@@ -71,7 +73,8 @@ class CompensationRecoveryLoopIntegrationTest {
             CompensationPayloadService.class,
             CompensationStateService.class,
             CompensationExecutionService.class,
-            ProjectMemberSkillsRebindCompensationStrategy.class})
+            ProjectMemberSkillsRebindCompensationStrategy.class,
+            TransactionExecutor.class})
     static class CompensationTestApp {
     }
 
@@ -89,6 +92,9 @@ class CompensationRecoveryLoopIntegrationTest {
 
     @MockBean
     private ICompensationRestoreService compensationRestoreService;
+
+    @MockBean
+    private IOperationalIncidentOutboxService incidentOutboxService;
 
     @BeforeEach
     void cleanDatabase() {

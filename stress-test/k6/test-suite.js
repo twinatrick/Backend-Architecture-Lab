@@ -80,7 +80,7 @@ export default function (data) {
     } else if (rand < 0.90) {
         // --- 10% Alert 告警與感測服務 ---
         alertReqCount.add(1);
-        const resCol = http.get(`${baseUrl}/api/aquarkData/getColumnNameList`, params);
+        const resCol = http.get(`${baseUrl}/api/aquarkData/columns`, params);
         e2eDuration.add(resCol.timings.duration);
         check(resCol, { 'Alert Column Get 200': (r) => r.status === 200 });
 

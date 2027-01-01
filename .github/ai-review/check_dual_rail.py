@@ -1,15 +1,21 @@
-import os
 import re
 from typing import Any
 
 from check_rules import (
-    ALLOWED_STUBS,
-    NON_AGGREGATE_CONTROLLERS,
+    ALLOWED_STUB_PATHS,
+    COLLECTION_EXEMPT_ROLES,
+    NON_AGGREGATE_CONTROLLER_CLASSIFICATIONS,
     PENDING_DUAL_RAIL_MIGRATION,
     RULE_FORBIDDEN_GETALL_ENDPOINT,
     RULE_MISSING_DUAL_RAIL_RETRIEVAL,
     RULE_UNIMPLEMENTED_METHOD_STUB,
+    is_valid_non_aggregate_classification,
     make_finding,
+)
+from controller_classifications import (
+    CLASS_DECL_PATTERN,
+    extract_controller_class,
+    iter_controller_endpoints,
 )
 
 STUB_EXCEPTION_PATTERN = re.compile(
@@ -18,32 +24,25 @@ STUB_EXCEPTION_PATTERN = re.compile(
 TODO_IMPLEMENT_PATTERN = re.compile(
     r"(?://|/\*)\s*(?:TODO|FIXME)\s*:\s*implement\b", re.IGNORECASE
 )
-
-COLLECTION_RETURN_PATTERN = re.compile(
-    r"\b(?:ResponseType|ResponseEntity)?\s*<\s*(?:List|Set|Collection)\s*<"
-    r"|\b(?:List|Set|Collection)\s*<\s*[A-Z]\w+Vo\s*>"
+COLLECTION_VO_RETURN_PATTERN = re.compile(
+    r"\b(?:ResponseType|ResponseEntity)\s*<\s*(?:List|Set|Collection)\s*<\s*[A-Z]\w*Vo\b"
+    r"|\b(?:List|Set|Collection)\s*<\s*[A-Z]\w*Vo\s*>"
 )
 PAGING_PARAM_PATTERN = re.compile(
     r"\b(?:SearchQuery|BaseSearchQuery|Pageable|chunkSize)\b"
-    r"|@RequestParam\b[^\)]*\bpage\b"
+    r"|@(?:RequestParam|ApiQuery)\b[^\)]*\b(?:page|size)\b"
 )
-STREAM_RETURN_PATTERN = re.compile(r"\bFlux\s*<\s*ServerSentEvent\b")
-CLASS_DECL_PATTERN = re.compile(
-    r"\bpublic\s+(?:abstract\s+)?class\s+(\w+Controller)\b"
-)
-METHOD_DECL_PATTERN = re.compile(
-    r"((?:@(?:Get|Post|Put|Delete|Patch|Request)Mapping[^\n]*\n\s*)*)"
-    r"public\s+([^\n{]+)\s+(\w+)\s*\(([^)]*)\)\s*(?:throws[^{]+)?\{",
-    re.MULTILINE,
-)
+STREAM_RETURN_PATTERN = re.compile(r"\b(?:Flux\s*<\s*ServerSentEvent|SseEmitter)\b")
+CLASS_REQUEST_MAPPING_PATTERN = re.compile(r"@RequestMapping\s*\(([^)]*)\)")
+CURRENT_USER_SUBPATH_PATTERN = re.compile(r'"/(?:current|me|profile)(?:/|")')
+BATCH_COMMAND_SUBPATH_PATTERN = re.compile(r'"/(?:batch|batch-query)(?:/|")')
 
 
-def extract_controller_class(content: str) -> str | None:
-    """提取宣告 Controller 之類別名稱（若為 RestController 或 Controller）。"""
-    if "@RestController" not in content and "@Controller" not in content:
-        return None
-    match_obj = CLASS_DECL_PATTERN.search(content)
-    return match_obj.group(1) if match_obj else None
+def _extract_class_base_path(content: str) -> str:
+    class_match = CLASS_DECL_PATTERN.search(content)
+    header = content[: class_match.start()] if class_match else content
+    mapping_match = CLASS_REQUEST_MAPPING_PATTERN.search(header)
+    return mapping_match.group(1) if mapping_match else ""
 
 
 def check_unimplemented_stubs(
@@ -55,8 +54,8 @@ def check_unimplemented_stubs(
     """檢測程式碼中是否殘留未實作例外或未實作之 TODO 標記。"""
     if is_test:
         return []
-    filename = os.path.basename(path)
-    if filename in ALLOWED_STUBS:
+    normalized_path = path.replace("\\", "/").lstrip("./")
+    if normalized_path in ALLOWED_STUB_PATHS:
         return []
 
     findings: list[dict[str, Any]] = []
@@ -107,43 +106,50 @@ def check_forbidden_getall_endpoints(
     changed_lines: set[int] | None = None,
     is_test: bool = False,
 ) -> list[dict[str, Any]]:
-    """檢測實體 Controller 是否暴露無分頁或無邊界之 getAll/findAll 端點。"""
+    """檢測 Controller（含已分類之純命令入口）是否暴露無分頁或無邊界之集合查詢端點。"""
     if is_test or not path.endswith("Controller.java"):
         return []
 
     controller_name = extract_controller_class(content)
-    if not controller_name:
+    if not controller_name or controller_name in PENDING_DUAL_RAIL_MIGRATION:
         return []
+
+    classification = NON_AGGREGATE_CONTROLLER_CLASSIFICATIONS.get(controller_name)
     if (
-        controller_name in PENDING_DUAL_RAIL_MIGRATION
-        or controller_name in NON_AGGREGATE_CONTROLLERS
+        is_valid_non_aggregate_classification(classification)
+        and classification is not None
+        and classification.get("role") in COLLECTION_EXEMPT_ROLES
     ):
         return []
 
+    base_path = _extract_class_base_path(content)
     findings: list[dict[str, Any]] = []
-    for match_obj in METHOD_DECL_PATTERN.finditer(content):
-        annotations_text = match_obj.group(1)
-        return_type = match_obj.group(2)
-        method_name = match_obj.group(3)
-        params_text = match_obj.group(4)
-
-        if not annotations_text:
-            continue
+    for line_num, annotations_text, return_type, method_name, params_text in (
+        iter_controller_endpoints(content, lines)
+    ):
         if not re.search(r"@(?:Get|Post|Request)Mapping\b", annotations_text):
             continue
-
-        start_pos = match_obj.start()
-        line_num = content[:start_pos].count("\n") + 1
         if changed_lines is not None and line_num not in changed_lines:
             continue
-
-        if not COLLECTION_RETURN_PATTERN.search(return_type):
+        if not COLLECTION_VO_RETURN_PATTERN.search(return_type):
             continue
         if STREAM_RETURN_PATTERN.search(return_type) or "stream" in method_name.lower():
             continue
         if PAGING_PARAM_PATTERN.search(params_text):
             continue
-        if "{" in annotations_text:
+        if "{" in annotations_text or "{" in base_path:
+            continue
+        if CURRENT_USER_SUBPATH_PATTERN.search(annotations_text):
+            continue
+        if "@PostMapping" in annotations_text and BATCH_COMMAND_SUBPATH_PATTERN.search(
+            annotations_text
+        ):
+            continue
+        if (
+            "@PostMapping" in annotations_text
+            and "/inner" in base_path
+            and re.search(r"@(?:RequestBody|ApiBody|RequestParam)\b", params_text)
+        ):
             continue
 
         findings.append(
@@ -163,6 +169,29 @@ def check_forbidden_getall_endpoints(
     return findings
 
 
+def has_search_rail_endpoint(content: str) -> bool:
+    """判定 Controller 是否具備合法 POST /search 搜尋軌端點。"""
+    return bool(
+        re.search(
+            r"@PostMapping\b[^{};]*?\bsearch\w*\s*\(",
+            content,
+            re.DOTALL | re.IGNORECASE,
+        )
+        or re.search(r"@PostMapping\b[^{};]*?\bSearchQuery\b", content, re.DOTALL)
+    )
+
+
+def has_stream_rail_endpoint(content: str) -> bool:
+    """判定 Controller 是否具備合法 GET /stream 串流軌端點。"""
+    return bool(
+        re.search(
+            r"@GetMapping\b[^{};]*?\b(?:SseEmitter|Flux\s*<\s*ServerSentEvent)",
+            content,
+            re.DOTALL,
+        )
+    )
+
+
 def check_missing_dual_rail_endpoints(
     path: str,
     content: str,
@@ -174,12 +203,11 @@ def check_missing_dual_rail_endpoints(
         return []
 
     controller_name = extract_controller_class(content)
-    if not controller_name:
+    if not controller_name or controller_name in PENDING_DUAL_RAIL_MIGRATION:
         return []
-    if (
-        controller_name in PENDING_DUAL_RAIL_MIGRATION
-        or controller_name in NON_AGGREGATE_CONTROLLERS
-    ):
+
+    classification = NON_AGGREGATE_CONTROLLER_CLASSIFICATIONS.get(controller_name)
+    if is_valid_non_aggregate_classification(classification):
         return []
 
     class_match = CLASS_DECL_PATTERN.search(content)
@@ -187,22 +215,8 @@ def check_missing_dual_rail_endpoints(
     if changed_lines is not None and class_line not in changed_lines:
         return []
 
-    has_search = bool(
-        re.search(
-            r"@PostMapping\b[^{};]*?\bsearch\w*\s*\(",
-            content,
-            re.DOTALL | re.IGNORECASE,
-        )
-        or re.search(r"@PostMapping\b[^{};]*?\bSearchQuery\b", content, re.DOTALL)
-    )
-
-    has_stream = bool(
-        re.search(
-            r"@GetMapping\b[^{};]*?\bFlux\s*<\s*ServerSentEvent",
-            content,
-            re.DOTALL,
-        )
-    )
+    has_search = has_search_rail_endpoint(content)
+    has_stream = has_stream_rail_endpoint(content)
 
     findings: list[dict[str, Any]] = []
     if not has_search:

@@ -1,5 +1,8 @@
 package com.example.BackendArchitectureLab.Service;
 
+import com.example.BackendArchitectureLab.Dto.Request.CreateUserJobLinkRequest;
+import com.example.BackendArchitectureLab.Dto.Request.UpdateUserJobLinkRequest;
+
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Query.UserJobLinkSearchQuery;
@@ -12,7 +15,7 @@ import java.util.UUID;
 
 public interface IUserJobLinkService {
 
-    UserJobLinkVo createUserJobLink(UserJobLinkVo userJobLinkVo);
+    UserJobLinkVo createUserJobLink(CreateUserJobLinkRequest request);
 
     PageResult<UserJobLinkVo> searchUserJobLinks(UserJobLinkSearchQuery query);
 
@@ -28,7 +31,7 @@ public interface IUserJobLinkService {
 
     List<UserJobLinkVo> getUserJobLinksByJobPostingId(String jobPostingId);
 
-    UserJobLinkVo updateUserJobLink(UserJobLinkVo userJobLinkVo);
+    UserJobLinkVo updateUserJobLink(String id, UpdateUserJobLinkRequest request);
 
     UserJobLinkVo addJobToCurrentUser(String currentUserId, String jobPostingId);
 

@@ -97,9 +97,9 @@ class ExternalPlatformStatusServiceTest {
         when(discordDiaryJda.getStatus()).thenReturn(JDA.Status.CONNECTED);
         when(discordDiaryJda.getGatewayPing()).thenReturn(50L);
 
-        when(discordGfSessionDataAccess.findAll()).thenReturn(List.of(new DiscordGfSession()));
-        when(discordSubscriptionDataAccess.findAll()).thenReturn(List.of(new DiscordSubscription()));
-        when(lineGfSessionDataAccess.findAll()).thenReturn(List.of(new LineGfSession()));
+        when(discordGfSessionDataAccess.count()).thenReturn(1L);
+        when(discordSubscriptionDataAccess.count()).thenReturn(1L);
+        when(lineGfSessionDataAccess.count()).thenReturn(1L);
 
         ExternalPlatformStatusVo status = service.getPlatformStatus();
 
@@ -119,7 +119,11 @@ class ExternalPlatformStatusServiceTest {
 
         assertTrue(status.getAi().isConfigured());
         assertEquals("gemini", status.getAi().getProvider());
+        assertEquals("gemini-3.5-flash-lite", status.getAi().getModelName());
         assertTrue(status.getAi().isApiKeyConfigured());
+
+        ReflectionTestUtils.setField(service, "geminiModelsCsv", "gemini-4-hydrogen,gemini-helium");
+        assertEquals("gemini-4-hydrogen", service.getPlatformStatus().getAi().getModelName());
     }
 
     @Test

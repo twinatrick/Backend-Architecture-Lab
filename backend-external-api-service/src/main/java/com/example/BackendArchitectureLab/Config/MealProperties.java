@@ -57,4 +57,13 @@ public class MealProperties {
     private int ocrMaxQueueSize = 4;
     private String lineChannelSecret = "";
     private String lineChannelToken = "";
+    @Min(5)
+    @Max(600)
+    private int outboxLeaseSeconds = 60;
+    @Min(1)
+    @Max(100)
+    private int outboxBatchSize = 20;
+    @Min(1)
+    @Max(50)
+    private int draftExpireMaxBatches = 10;
 }

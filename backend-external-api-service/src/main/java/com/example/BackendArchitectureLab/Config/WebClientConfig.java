@@ -14,19 +14,26 @@ import java.time.Duration;
 public class WebClientConfig {
 
     @Bean
-    public WebClient aiPyWebClient(WebClient.Builder webClientBuilder,
-                                   @Value("${ai.py.service.url:http://ai-py-service}") String aiPyServiceUrl) {
-        return webClientBuilder
+    public WebClient aiPyWebClient(
+            @Value("${ai.py.service.url:http://ai-py-service}") String aiPyServiceUrl,
+            @Value("${ai.stream.connect-timeout-ms:5000}") int connectTimeoutMs,
+            @Value("${ai.stream.max-connection-duration:15m}") Duration maxConnectionDuration) {
+        HttpClient streamingHttpClient = HttpClient.create()
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectTimeoutMs)
+                .responseTimeout(maxConnectionDuration);
+        return WebClient.builder()
                 .baseUrl(aiPyServiceUrl)
+                .clientConnector(new ReactorClientHttpConnector(streamingHttpClient))
                 .build();
     }
 
     @Bean
-    public WebClient.Builder webClientBuilder() {
+    public WebClient.Builder webClientBuilder(
+            @Value("${http.webclient.connect-timeout-ms:5000}") int connectTimeoutMs,
+            @Value("${http.webclient.response-timeout:60s}") Duration responseTimeout) {
         HttpClient httpClient = HttpClient.create()
-                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 10000)
-                .responseTimeout(Duration.ofSeconds(60));
-
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectTimeoutMs)
+                .responseTimeout(responseTimeout);
         return WebClient.builder()
                 .clientConnector(new ReactorClientHttpConnector(httpClient));
     }

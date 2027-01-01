@@ -1,9 +1,12 @@
 package com.example.BackendArchitectureLab.Service.Impl;
 
+import com.example.BackendArchitectureLab.Dto.Request.UpdateJobPostingRequest;
+
 import com.example.BackendArchitectureLab.Crawler.Impl.CompositeJobCrawler;
 import com.example.BackendArchitectureLab.DataAccess.ICompanyDataAccess;
 import com.example.BackendArchitectureLab.DataAccess.IJobPostingDataAccess;
 import com.example.BackendArchitectureLab.Exception.AppException;
+import com.example.BackendArchitectureLab.Exception.ResourceNotFoundException;
 import com.example.BackendArchitectureLab.Vo.AiJobPostingVo;
 import com.example.BackendArchitectureLab.Vo.Common.PageResult;
 import com.example.BackendArchitectureLab.Dto.Request.CreateJobPostingRequest;
@@ -18,6 +21,7 @@ import com.example.BackendArchitectureLab.Service.IJobPostingService;
 import com.example.BackendArchitectureLab.Util.BatchCacheHelper;
 import com.example.BackendArchitectureLab.Util.CacheExecutor;
 import com.example.BackendArchitectureLab.Util.TransactionExecutor;
+import com.example.BackendArchitectureLab.Util.UuidParseUtil;
 import com.example.BackendArchitectureLab.Vo.BatchResultVo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,7 +45,9 @@ import reactor.core.scheduler.Schedulers;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -70,7 +76,7 @@ public class JobPostingService implements IJobPostingService {
     })
     public JobPostingVo createJobPosting(CreateJobPostingRequest request) {
         Company company = companyDataAccess.findById(UUID.fromString(request.getCompanyId()))
-                .orElseThrow(() -> new IllegalArgumentException("Company not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
 
         JobPosting jobPosting = new JobPosting();
         jobPosting.setCompany(company);
@@ -191,48 +197,52 @@ public class JobPostingService implements IJobPostingService {
     @Override
     @Transactional
     @Caching(evict = {
-        @CacheEvict(value = "jobPostings", key = "#jobPostingVo.id"),
-        @CacheEvict(value = "jobPostings", key = "T(java.util.UUID).fromString(#jobPostingVo.id)"),
-        @CacheEvict(value = "jobPostings", key = "'bycompany:' + #jobPostingVo.companyId")
+        @CacheEvict(value = "jobPostings", key = "#id"),
+        @CacheEvict(value = "jobPostings", key = "T(java.util.UUID).fromString(#id)"),
+        @CacheEvict(value = "jobPostings", key = "'bycompany:' + #result.companyId")
     })
-    public JobPostingVo updateJobPosting(JobPostingVo jobPostingVo) {
-        if (jobPostingVo.getId() == null || jobPostingVo.getId().isBlank()) {
+    public JobPostingVo updateJobPosting(String id, UpdateJobPostingRequest request) {
+        if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("ID must not be null");
         }
-        JobPosting jobPosting = jobPostingDataAccess.findById(UUID.fromString(jobPostingVo.getId()))
-                .orElseThrow(() -> new IllegalArgumentException("Job posting not found"));
+        JobPosting jobPosting = jobPostingDataAccess.findById(UUID.fromString(id))
+                .orElseThrow(() -> new ResourceNotFoundException("Job posting not found"));
+        UUID previousCompanyId = jobPosting.getCompany().getId();
 
-        if (jobPostingVo.getCompanyId() != null) {
-            Company company = companyDataAccess.findById(UUID.fromString(jobPostingVo.getCompanyId()))
-                    .orElseThrow(() -> new IllegalArgumentException("Company not found"));
+        if (request.getCompanyId() != null) {
+            Company company = companyDataAccess.findById(request.getCompanyId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
             jobPosting.setCompany(company);
         }
-        if (jobPostingVo.getTitle() != null) {
-            jobPosting.setTitle(jobPostingVo.getTitle());
+        if (request.getTitle() != null) {
+            jobPosting.setTitle(request.getTitle());
         }
-        if (jobPostingVo.getUrl() != null) {
-            jobPosting.setUrl(jobPostingVo.getUrl());
+        if (request.getUrl() != null) {
+            jobPosting.setUrl(request.getUrl());
         }
-        if (jobPostingVo.getDescription() != null) {
-            jobPosting.setDescription(jobPostingVo.getDescription());
+        if (request.getDescription() != null) {
+            jobPosting.setDescription(request.getDescription());
         }
-        if (jobPostingVo.getRequirements() != null) {
-            jobPosting.setRequirements(jobPostingVo.getRequirements());
+        if (request.getRequirements() != null) {
+            jobPosting.setRequirements(request.getRequirements());
         }
-        if (jobPostingVo.getResponsibilities() != null) {
-            jobPosting.setResponsibilities(jobPostingVo.getResponsibilities());
+        if (request.getResponsibilities() != null) {
+            jobPosting.setResponsibilities(request.getResponsibilities());
         }
-        if (jobPostingVo.getSalaryRange() != null) {
-            jobPosting.setSalaryRange(jobPostingVo.getSalaryRange());
+        if (request.getSalaryRange() != null) {
+            jobPosting.setSalaryRange(request.getSalaryRange());
         }
-        if (jobPostingVo.getPostedDate() != null) {
-            jobPosting.setPostedDate(jobPostingVo.getPostedDate());
+        if (request.getPostedDate() != null) {
+            jobPosting.setPostedDate(request.getPostedDate());
         }
-        if (jobPostingVo.getGeminiAnalysis() != null) {
-            jobPosting.setGeminiAnalysis(jobPostingVo.getGeminiAnalysis());
+        if (request.getGeminiAnalysis() != null) {
+            jobPosting.setGeminiAnalysis(request.getGeminiAnalysis());
         }
 
         jobPosting = jobPostingDataAccess.save(jobPosting);
+        if (!previousCompanyId.equals(jobPosting.getCompany().getId())) {
+            cacheExecutor.evict("jobPostings", "bycompany:" + previousCompanyId);
+        }
         evictJobPostingsSearchCache();
         return jobPostingMapper.toVo(jobPosting);
     }
@@ -245,7 +255,7 @@ public class JobPostingService implements IJobPostingService {
             throw new IllegalArgumentException("ID must not be null");
         }
         JobPosting jobPosting = jobPostingDataAccess.findById(uuid)
-                .orElseThrow(() -> new IllegalArgumentException("Job posting not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Job posting not found"));
         String companyId = jobPosting.getCompany().getId().toString();
         jobPostingDataAccess.deleteById(uuid);
         if (cacheManager != null) {
@@ -283,7 +293,7 @@ public class JobPostingService implements IJobPostingService {
 
         var companyInfo = transactionExecutor.executeReadOnly(() -> {
             Company company = companyDataAccess.findById(uuid)
-                    .orElseThrow(() -> new IllegalArgumentException("Company not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
             List<String> urls = company.getWebsites() == null ? List.<String>of() :
                     company.getWebsites().stream().map(CompanyWebsite::getUrl).toList();
             return Map.entry(company.getName(), urls);
@@ -322,16 +332,17 @@ public class JobPostingService implements IJobPostingService {
             // 3. 資料庫寫入使用獨立短事務執行
             List<JobPostingVo> savedForWebsite = transactionExecutor.executeWritable(() -> {
                 Company managedCompany = companyDataAccess.findById(uuid)
-                        .orElseThrow(() -> new IllegalArgumentException("Company not found"));
+                        .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
                 List<JobPostingVo> batchSaved = new ArrayList<>();
                 List<JobPosting> existingJobs = jobPostingDataAccess.findByCompanyId(uuid);
+                Map<String, List<JobPosting>> jobsByLowerTitle = buildTitleIndex(existingJobs);
 
                 for (AiJobPostingVo jobData : analyzedJobs) {
                     try {
                         String title = jobData.getTitle() != null && !jobData.getTitle().isBlank() ? jobData.getTitle() : "Unknown Title";
                         String salaryRange = jobData.getSalaryRange() != null ? jobData.getSalaryRange() : "";
 
-                        JobPosting matched = findMatch(existingJobs, title, salaryRange);
+                        JobPosting matched = findMatchInIndex(jobsByLowerTitle, title, salaryRange);
                         if (matched != null) {
                             boolean updated = updateIfChanged(matched, jobData);
                             if (updated) {
@@ -352,6 +363,7 @@ public class JobPostingService implements IJobPostingService {
                         jobPosting.setSalaryRange(salaryRange);
 
                         jobPosting = jobPostingDataAccess.save(jobPosting);
+                        indexJobPosting(jobsByLowerTitle, jobPosting);
                         batchSaved.add(jobPostingMapper.toVo(jobPosting));
                         log.info("Created new job: {} for company: {}", title, companyName);
                     } catch (Exception e) {
@@ -365,7 +377,7 @@ public class JobPostingService implements IJobPostingService {
 
         transactionExecutor.executeWritable(() -> {
             Company companyToUpdate = companyDataAccess.findById(uuid)
-                    .orElseThrow(() -> new IllegalArgumentException("Company not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
             companyToUpdate.setLastScrapedAt(LocalDate.now());
             companyDataAccess.save(companyToUpdate);
             return null;
@@ -390,19 +402,32 @@ public class JobPostingService implements IJobPostingService {
         @CacheEvict(value = "companies", allEntries = true)
     })
     public void scrapeAndAnalyzeAllCompanies() {
-        List<Company> allCompanies = companyDataAccess.findAll();
         LocalDate today = LocalDate.now();
+        int pageNumber = 0;
+        final int pageSize = 100;
 
-        for (Company company : allCompanies) {
-            if (today.equals(company.getLastScrapedAt())) {
-                log.info("Skip company {}: already scraped today", company.getName());
-                continue;
+        while (true) {
+            Page<Company> page = companyDataAccess.findAllPaged(
+                    PageRequest.of(pageNumber, pageSize, Sort.by("id").ascending())
+            );
+            if (page == null || page.isEmpty()) {
+                break;
             }
-            try {
-                scrapeAndAnalyzeJobs(company.getId().toString());
-            } catch (Exception e) {
-                log.error("Failed to scrape company: {}", company.getName());
+            for (Company company : page.getContent()) {
+                if (today.equals(company.getLastScrapedAt())) {
+                    log.info("Skip company {}: already scraped today", company.getName());
+                    continue;
+                }
+                try {
+                    scrapeAndAnalyzeJobs(company.getId().toString());
+                } catch (Exception e) {
+                    log.error("Failed to scrape company: {}", company.getName());
+                }
             }
+            if (!page.hasNext()) {
+                break;
+            }
+            pageNumber++;
         }
     }
 
@@ -416,16 +441,41 @@ public class JobPostingService implements IJobPostingService {
         return PageResult.of(page, content);
     }
 
-    private JobPosting findMatch(List<JobPosting> existingJobs, String title, String salaryRange) {
+    private Map<String, List<JobPosting>> buildTitleIndex(List<JobPosting> existingJobs) {
+        Map<String, List<JobPosting>> index = new HashMap<>();
+        if (existingJobs == null) {
+            return index;
+        }
+        for (JobPosting existing : existingJobs) {
+            indexJobPosting(index, existing);
+        }
+        return index;
+    }
+
+    private void indexJobPosting(Map<String, List<JobPosting>> index, JobPosting jobPosting) {
+        if (jobPosting == null || jobPosting.getTitle() == null || jobPosting.getTitle().isBlank()) {
+            return;
+        }
+        String normalizedTitle = jobPosting.getTitle().toLowerCase(Locale.ROOT);
+        index.computeIfAbsent(normalizedTitle, ignored -> new ArrayList<>()).add(jobPosting);
+    }
+
+    private JobPosting findMatchInIndex(
+            Map<String, List<JobPosting>> jobsByLowerTitle,
+            String title,
+            String salaryRange) {
         if (title == null || title.isBlank()) {
             return null;
         }
-        for (JobPosting jp : existingJobs) {
-            boolean titleMatch = title.equalsIgnoreCase(jp.getTitle());
+        List<JobPosting> candidates = jobsByLowerTitle.get(title.toLowerCase(Locale.ROOT));
+        if (candidates == null || candidates.isEmpty()) {
+            return null;
+        }
+        for (JobPosting candidate : candidates) {
             boolean salaryMatch = (salaryRange == null || salaryRange.isBlank())
-                    || (jp.getSalaryRange() != null && jp.getSalaryRange().equals(salaryRange));
-            if (titleMatch && salaryMatch) {
-                return jp;
+                    || (candidate.getSalaryRange() != null && candidate.getSalaryRange().equals(salaryRange));
+            if (salaryMatch) {
+                return candidate;
             }
         }
         return null;
@@ -476,6 +526,6 @@ public class JobPostingService implements IJobPostingService {
     }
 
     private UUID mapUuid(String id) {
-        return id == null || id.isBlank() ? null : UUID.fromString(id);
+        return UuidParseUtil.parseNonBlank(id);
     }
 }

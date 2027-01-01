@@ -16,7 +16,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Dict, List, Tuple
 
 SAFE_URL_PATTERN = re.compile(
     r"^https?://[a-zA-Z0-9.\-_:]+(/[a-zA-Z0-9.\-_~:/?#[\]@!$&'()*+,;=]*)?$"
@@ -30,15 +29,15 @@ def mask_secret(secret: str) -> None:
         print(f"::add-mask::{secret}", flush=True)
 
 
-def load_env_file(repo_root: Path) -> Dict[str, str]:
+def load_env_file(repo_root: Path) -> dict[str, str]:
     """Load key-value pairs from .env file if present."""
     env_file = repo_root / ".env"
-    env_vars: Dict[str, str] = {}
+    env_vars: dict[str, str] = {}
     if not env_file.is_file():
         return env_vars
 
     try:
-        with open(env_file, "r", encoding="utf-8") as file_handle:
+        with open(env_file, encoding="utf-8") as file_handle:
             for line in file_handle:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:
@@ -52,16 +51,21 @@ def load_env_file(repo_root: Path) -> Dict[str, str]:
     return env_vars
 
 
-def collect_api_keys(local_env: Dict[str, str]) -> List[Tuple[str, str, str]]:
+def collect_api_keys(local_env: dict[str, str]) -> list[tuple[str, str, str]]:
     """
     Collect all API keys from process environment and .env.
     Returns list of (provider, model_name, api_key).
     """
-    keys: List[Tuple[str, str, str]] = []
+    keys: list[tuple[str, str, str]] = []
     seen = set()
 
-    # 1. Gemini Keys (Prioritize gemini-3.6-flash, gemini-3.7-flash, gemini-2.5-flash)
-    gemini_keys: List[str] = []
+    # 1. Gemini Keys (Default high-RPD gemini-3.5-flash-lite; override via STRIX_GEMINI_MODEL)
+    gemini_model = (
+        os.environ.get("STRIX_GEMINI_MODEL")
+        or local_env.get("STRIX_GEMINI_MODEL")
+        or "gemini/gemini-3.5-flash-lite"
+    )
+    gemini_keys: list[str] = []
     for var in ["GEMINI_API_KEY", "LLM_API_KEY"]:
         val = os.environ.get(var) or local_env.get(var)
         if val and val not in seen and val.startswith("AIzaSy"):
@@ -77,10 +81,10 @@ def collect_api_keys(local_env: Dict[str, str]) -> List[Tuple[str, str, str]]:
 
     for key_item in gemini_keys:
         mask_secret(key_item)
-        keys.append(("gemini", "gemini/gemini-3.6-flash", key_item))
+        keys.append(("gemini", gemini_model, key_item))
 
     # 2. Groq Keys (Fallback provider)
-    groq_keys: List[str] = []
+    groq_keys: list[str] = []
     for var in ["GROQ_API_KEY"]:
         val = os.environ.get(var) or local_env.get(var)
         if val and val not in seen and val.startswith("gsk_"):
@@ -119,13 +123,8 @@ def probe_key(provider: str, api_key: str) -> bool:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return resp.status == 200
         except urllib.error.HTTPError as err:
-            # 403 indicates leaked or suspended key
-            if err.code == 403:
-                return False
-            # 429 indicates rate limited, key is still fundamentally valid
-            if err.code == 429:
-                return True
-            return False
+            # 429 indicates rate limited, key is still fundamentally valid; 403/others fail
+            return err.code == 429
         except (urllib.error.URLError, TimeoutError, OSError):
             return False
     elif provider == "groq":
@@ -142,7 +141,7 @@ def probe_key(provider: str, api_key: str) -> bool:
     return True
 
 
-def sanitize_inputs() -> Dict[str, str]:
+def sanitize_inputs() -> dict[str, str]:
     """Validate and sanitize environment inputs against strict whitelists."""
     scan_type = os.environ.get("SCAN_TYPE", "white-box").strip().lower()
     if scan_type not in ["white-box", "black-box", "gray-box"]:
@@ -174,7 +173,7 @@ def sanitize_inputs() -> Dict[str, str]:
     }
 
 
-def build_strix_command(inputs: Dict[str, str]) -> List[str]:
+def build_strix_command(inputs: dict[str, str]) -> list[str]:
     """Build sanitized Strix command-line argument list."""
     cmd = ["strix", "-n", "--scan-mode", inputs["scan_mode"]]
 
@@ -195,8 +194,7 @@ def build_strix_command(inputs: Dict[str, str]) -> List[str]:
             cmd.extend(["--auth-token", auth_token])
         else:
             instruction_text = (
-                "Probe authenticated API endpoints, IDOR and role escalation "
-                "using test credentials"
+                "Probe authenticated API endpoints, IDOR and role escalation using test credentials"
             )
             cmd.extend(["--instruction", instruction_text])
     else:  # white-box
@@ -222,7 +220,7 @@ def main() -> int:
         return 1
 
     print(f"[INFO] Discovered {len(candidates)} candidate API key(s). Probing active keys...")
-    valid_candidates: List[Tuple[str, str, str]] = []
+    valid_candidates: list[tuple[str, str, str]] = []
 
     for provider, model, key in candidates:
         is_active = probe_key(provider, key)
@@ -239,10 +237,7 @@ def main() -> int:
         )
         valid_candidates = [candidates[0]]
 
-    if len(sys.argv) > 1:
-        strix_cmd = ["strix"] + sys.argv[1:]
-    else:
-        strix_cmd = build_strix_command(inputs)
+    strix_cmd = ["strix"] + sys.argv[1:] if len(sys.argv) > 1 else build_strix_command(inputs)
     print(f"[INFO] Strix Command: {' '.join(strix_cmd)}")
 
     # Execute Strix with fallback across valid keys
@@ -260,8 +255,7 @@ def main() -> int:
                 print(f"[SUCCESS] Strix scan completed successfully with {model}.")
                 return 0
             print(
-                f"[WARN] Strix exited with code {last_returncode}. "
-                "Rotating to next key in pool..."
+                f"[WARN] Strix exited with code {last_returncode}. Rotating to next key in pool..."
             )
         except (subprocess.SubprocessError, OSError) as err:
             print(f"[ERROR] Failed to execute Strix: {err}", file=sys.stderr)

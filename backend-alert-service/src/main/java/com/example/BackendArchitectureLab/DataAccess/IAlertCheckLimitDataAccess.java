@@ -48,6 +48,14 @@ public interface IAlertCheckLimitDataAccess {
     List<AlertCheckLimit> findByTableNameAndColumnName(String tableName, String columnName);
 
     /**
+     * 依資料表名稱批次取得所有告警門檻設定。
+     *
+     * @param tableName 資料表名稱
+     * @return 該表所有欄位門檻清單
+     */
+    List<AlertCheckLimit> findByTableName(String tableName);
+
+    /**
      * Save an alert check limit.
      *
      * @param alertCheckLimit limit to save

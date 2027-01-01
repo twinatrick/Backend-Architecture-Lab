@@ -12,7 +12,7 @@ import java.util.Date;
 @ApiDto(description = "Aquark 感測數據動態查詢過濾條件")
 public class CriteriaApiFilter {
 
-    @ApiField(description = "資料庫欄位名稱", example = "station_name")
+    @ApiField(description = "水情業務欄位名稱（須符合白名單）", example = "station_id")
     private String columnName;
 
     @ApiField(description = "資料型別 (0: 字串, 1: 數值, 2: 日期, 3: 布林)", example = "0")
