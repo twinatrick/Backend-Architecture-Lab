@@ -54,7 +54,7 @@ public class OperationalIncidentController {
     @RequirePermission("View")
     @ApiOperationAuth(summary = "取得維運事件詳情", description = "包含有限診斷樣本、通知嘗試紀錄、本地死信紀錄與管理稽核紀錄")
     public ResponseType<OperationalIncidentDetailVo> getIncidentDetail(
-            @ApiPath(description = "維運事件 ID") UUID id) {
+            @ApiPath(description = "維運事件 ID", format = "uuid", example = "00000000-0000-0000-0000-000000000001") UUID id) {
         return ResponseType.Success(operationalIncidentService.getIncidentDetail(id));
     }
 
@@ -62,7 +62,7 @@ public class OperationalIncidentController {
     @RequirePermission("Edit")
     @ApiOperationAuth(summary = "確認知悉維運事件", description = "記錄管理者已知悉並降低後續摘要頻率，不代表問題已修復或結案")
     public ResponseType<OperationalIncidentVo> acknowledgeIncident(
-            @ApiPath(description = "維運事件 ID") UUID id,
+            @ApiPath(description = "維運事件 ID", format = "uuid", example = "00000000-0000-0000-0000-000000000001") UUID id,
             @ApiBody OperationalIncidentActionRequest request) {
         return ResponseType.Success(
                 operationalIncidentService.acknowledgeIncident(id, null, request.getNote())
@@ -73,7 +73,7 @@ public class OperationalIncidentController {
     @RequirePermission("Edit")
     @ApiOperationAuth(summary = "人工結案維運事件", description = "將事件標記為 RESOLVED，不反向變更來源服務業務資料狀態")
     public ResponseType<OperationalIncidentVo> resolveIncident(
-            @ApiPath(description = "維運事件 ID") UUID id,
+            @ApiPath(description = "維運事件 ID", format = "uuid", example = "00000000-0000-0000-0000-000000000001") UUID id,
             @ApiBody OperationalIncidentActionRequest request) {
         return ResponseType.Success(
                 operationalIncidentService.resolveIncident(id, null, request.getNote())
@@ -84,7 +84,7 @@ public class OperationalIncidentController {
     @RequirePermission("Edit")
     @ApiOperationAuth(summary = "重送維運事件外部通知", description = "手動建立一筆新的外部通知嘗試（非業務資料重放）")
     public ResponseType<OperationalIncidentDetailVo.NotificationAttemptVo> resendNotification(
-            @ApiPath(description = "維運事件 ID") UUID id,
+            @ApiPath(description = "維運事件 ID", format = "uuid", example = "00000000-0000-0000-0000-000000000001") UUID id,
             @ApiBody OperationalIncidentActionRequest request) {
         return ResponseType.Success(
                 operationalIncidentService.resendNotification(id, null, request.getNote())

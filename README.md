@@ -1209,7 +1209,8 @@ sequenceDiagram
 | | `GRAFANA_ADMIN_PASSWORD` | `change_this_grafana_password` | Grafana 管理員登入密碼（強制約束非預設安全密碼）。 |
 | **JWT 安全** | `JWT_SECRET_USE` | `change_to_your_jwt_secret` | JWT 簽名金鑰（至少 256 bits）。 |
 | | `JWT_EXPIRATION_MINUTES` | `1440` | JWT 有效期限（24 小時）。 |
-| **外部 AI 金鑰** | `GEMINI_API_KEY` | `""` | Google Gemini API 金鑰（最高優先級模型 `gemini-3.8-flash`）。 |
+| **外部 AI 金鑰** | `GEMINI_API_KEY` | `""` | Google Gemini API 金鑰（後端職缺分析預設優先高日額 `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite` 並自動輪替 `gemini-4-hydrogen`、`gemini-helium`、`gemini-3.8-flash` 等子模型池；CI Code Review 預設優先 `gemini-4-hydrogen` → `gemini-helium` → `gemini-3.8-flash`）。 |
+| | `GEMINI_MODELS` | `gemini-3.5-flash-lite,...` | 後端 Gemini 子模型輪替順序清單（支援 429 `Retry-After` 獨立冷卻與自動晉升）。 |
 | | `DEEPSEEK_API_KEY` | `""` | DeepSeek API 金鑰 (`deepseek-v4-flash`)。 |
 | | `GROQ_API_KEY` | `""` | Groq API 金鑰 (`llama-3.3-70b-versatile`)。 |
 | | `GITHUB_MODELS_API_KEY` | `""` | GitHub Models API 金鑰 (`gpt-4o-mini`)。 |

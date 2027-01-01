@@ -1,7 +1,6 @@
 from typing import Any
 
 import requests
-
 from key_pool import get_groq_api_keys
 from model_pool import get_model_spec
 from redaction import sanitize_diff
@@ -62,11 +61,7 @@ class GroqClient:
         )
         response.raise_for_status()
         model_entries = response.json().get("data", [])
-        return {
-            model_item.get("id")
-            for model_item in model_entries
-            if "id" in model_item
-        }
+        return {model_item.get("id") for model_item in model_entries if "id" in model_item}
 
 
 class GeminiClient:
@@ -79,7 +74,7 @@ class GeminiClient:
 
     @staticmethod
     def build_generation_config(model_name: str) -> dict[str, Any]:
-        """依模型版本構建 generationConfig，Gemini 3.x 移除 deprecated sampling 參數。"""
+        """依模型版本構建 generationConfig，Gemini 3.x / 4.x / Helium 移除舊版 sampling 參數。"""
         spec = get_model_spec(model_name)
         config: dict[str, Any] = {
             "maxOutputTokens": spec.max_output_tokens,
@@ -87,7 +82,9 @@ class GeminiClient:
         }
         norm_model = model_name.lower()
         if not (
-            "gemini-3" in norm_model
+            "gemini-4" in norm_model
+            or "gemini-helium" in norm_model
+            or "gemini-3" in norm_model
             or "gemini-v3" in norm_model
             or "flash-latest" in norm_model
         ):
@@ -102,8 +99,7 @@ class GeminiClient:
     ) -> requests.Response:
         clean_prompt = sanitize_diff(prompt)
         url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model_name}:generateContent"
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         )
         payload = {
             "systemInstruction": {
@@ -157,4 +153,3 @@ def get_available_models() -> set[str]:
     api_key = groq_keys[0][1]
     client = GroqClient()
     return client.get_available_models(api_key)
-

@@ -35,7 +35,7 @@ public class ProjectManagementController {
     @RequirePermission("Edit")
     @ApiOperationBadRequest(summary = "綁定專案技能", description = "將技能等級綁定至專案。此操作僅管理綁定關係，不修改技能內容。管理者指派的技能仍可被授權使用者綁定。")
     public ResponseType<String> bindProjectSkill(
-            @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId,
+            @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid", example = "00000000-0000-0000-0000-000000000001") UUID projectId,
             @ApiBody(description = "綁定專案技能請求資料") BindProjectSkillRequest body) {
         skillService.bindProjectSkill(
                 projectId.toString(),
@@ -52,7 +52,7 @@ public class ProjectManagementController {
             description = "取得專案所有成員在此專案中的技能等級綁定，供編輯專案時回填既有資料"
     )
     public ResponseType<List<ProjectMemberSkillVo>> getProjectMemberSkills(
-            @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid") UUID projectId) {
+            @ApiPath(name = "projectId", description = "目標專案 UUID", format = "uuid", example = "00000000-0000-0000-0000-000000000001") UUID projectId) {
         List<ProjectMemberSkillVo> members = projectUserBindingService.getProjectMemberSkills(projectId);
         return ResponseType.Success(members, "專案成員技能查詢成功");
     }

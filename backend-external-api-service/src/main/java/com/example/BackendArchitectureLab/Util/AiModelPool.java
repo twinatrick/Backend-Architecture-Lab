@@ -207,33 +207,48 @@ public class AiModelPool {
     }
 
     Duration resolveRetryAfterCooldown(HttpHeaders headers) {
+        return parseRetryAfterCooldown(
+                headers,
+                clock,
+                policy.defaultRateLimitCooldown(),
+                policy.minRateLimitCooldown(),
+                policy.maxRateLimitCooldown());
+    }
+
+    public static Duration parseRetryAfterCooldown(
+            HttpHeaders headers,
+            Clock clock,
+            Duration defaultCooldown,
+            Duration minCooldown,
+            Duration maxCooldown) {
         if (headers != null) {
             String raw = headers.getFirst(HttpHeaders.RETRY_AFTER);
             if (raw != null && !raw.isBlank()) {
                 String trimmed = raw.trim();
                 try {
                     long seconds = Long.parseLong(trimmed);
-                    return clampRateLimitCooldown(Duration.ofSeconds(Math.max(0L, seconds)));
+                    return clampDuration(Duration.ofSeconds(Math.max(0L, seconds)), minCooldown, maxCooldown);
                 } catch (NumberFormatException ignored) {
                     try {
+                        Instant now = clock != null ? clock.instant() : Instant.now();
                         Instant target = ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-                        Duration delta = Duration.between(clock.instant(), target);
-                        return clampRateLimitCooldown(delta.isNegative() ? Duration.ZERO : delta);
+                        Duration delta = Duration.between(now, target);
+                        return clampDuration(delta.isNegative() ? Duration.ZERO : delta, minCooldown, maxCooldown);
                     } catch (Exception ignoredDate) {
                         log.debug("無法解析 Retry-After 標頭值: {}", trimmed);
                     }
                 }
             }
         }
-        return policy.defaultRateLimitCooldown();
+        return defaultCooldown;
     }
 
-    private Duration clampRateLimitCooldown(Duration candidate) {
-        if (candidate.compareTo(policy.minRateLimitCooldown()) < 0) {
-            return policy.minRateLimitCooldown();
+    private static Duration clampDuration(Duration candidate, Duration minCooldown, Duration maxCooldown) {
+        if (candidate.compareTo(minCooldown) < 0) {
+            return minCooldown;
         }
-        if (candidate.compareTo(policy.maxRateLimitCooldown()) > 0) {
-            return policy.maxRateLimitCooldown();
+        if (candidate.compareTo(maxCooldown) > 0) {
+            return maxCooldown;
         }
         return candidate;
     }

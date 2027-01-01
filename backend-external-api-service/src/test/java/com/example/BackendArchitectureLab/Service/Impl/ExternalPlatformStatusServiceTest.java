@@ -119,7 +119,11 @@ class ExternalPlatformStatusServiceTest {
 
         assertTrue(status.getAi().isConfigured());
         assertEquals("gemini", status.getAi().getProvider());
+        assertEquals("gemini-3.5-flash-lite", status.getAi().getModelName());
         assertTrue(status.getAi().isApiKeyConfigured());
+
+        ReflectionTestUtils.setField(service, "geminiModelsCsv", "gemini-4-hydrogen,gemini-helium");
+        assertEquals("gemini-4-hydrogen", service.getPlatformStatus().getAi().getModelName());
     }
 
     @Test

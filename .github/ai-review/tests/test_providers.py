@@ -19,9 +19,7 @@ def test_call_gemini_api_constructs_proper_request():
     mock_resp = MagicMock()
     mock_resp.ok = True
     with patch("requests.post", return_value=mock_resp) as mock_post:
-        resp = providers.call_gemini_api(
-            "test review prompt", "gemini-3.7-flash", "test-key-123"
-        )
+        resp = providers.call_gemini_api("test review prompt", "gemini-3.7-flash", "test-key-123")
         assert resp == mock_resp
         assert mock_post.called
         call_url = mock_post.call_args[0][0]
@@ -36,6 +34,16 @@ def test_call_gemini_api_constructs_proper_request():
 
 
 def test_gemini_build_generation_config_sampling_parameters_by_model():
+    cfg_4h = providers.GeminiClient.build_generation_config("gemini-4-hydrogen")
+    assert "temperature" not in cfg_4h
+    assert cfg_4h["responseMimeType"] == "application/json"
+    assert cfg_4h["maxOutputTokens"] == 8192
+
+    cfg_helium = providers.GeminiClient.build_generation_config("gemini-helium")
+    assert "temperature" not in cfg_helium
+    assert cfg_helium["responseMimeType"] == "application/json"
+    assert cfg_helium["maxOutputTokens"] == 8192
+
     cfg_38 = providers.GeminiClient.build_generation_config("gemini-3.8-flash")
     assert "temperature" not in cfg_38
     assert "top_p" not in cfg_38
